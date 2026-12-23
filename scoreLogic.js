@@ -10,6 +10,18 @@ function isAnagram(word) {
   return word.length > 1 && word === word.split('').reverse().join('');
 }
 
+// — Length + anagram multiplier for a whole word (scoring, live preview and the board generators) —
+export function wordMultiplier(word) {
+  let multiplier = 1;
+  if (word.length >= 5) {
+    multiplier *= lengthMultipliers[Math.min(word.length, 10)] || 1;
+  }
+  if (isAnagram(word)) {
+    multiplier *= anagramMultiplier;
+  }
+  return multiplier;
+}
+
 // — Main scoring function —
 export async function submitCurrentWord(tiles) {
   const word = tiles.map(t => t.letter).join('');
@@ -31,16 +43,7 @@ export async function submitCurrentWord(tiles) {
   }
 
   // Step 2: Multipliers
-  let multiplier = 1;
-  if (word.length >= 5) {
-    const lengthKey = Math.min(word.length, 10);
-    multiplier *= lengthMultipliers[lengthKey] || 1;
-  }
-  if (isAnagram(word)) {
-    multiplier *= anagramMultiplier;
-  }
-
-  return baseScore * multiplier;
+  return baseScore * wordMultiplier(word);
 }
 
 export function recomputeAllWordScores(wordEntries) {
@@ -123,12 +126,7 @@ export function recomputeAllWordScores(wordEntries) {
       base += face * tileMult;
     }
 
-    let mult = 1;
-    const len = letters.length;
-    if (len >= 5) mult *= (lengthMultipliers[Math.min(len, 10)] || 1);
-    if (isAnagram(letters.join(''))) mult *= anagramMultiplier;
-
-    return base * mult;
+    return base * wordMultiplier(letters.join(''));
   });
 }
 

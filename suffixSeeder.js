@@ -1,6 +1,7 @@
 import { getAllCoords } from './gridCoords.js';
 import { shuffledArray } from './utils.js';
 import { findPath } from './pathfinding.js';
+import { sanitizePhrase } from './seedPhrases.js';
 
 // ============================================================================
 // placeOverlappingSuffixes
@@ -24,7 +25,7 @@ function placeOverlappingSuffixes(grid, chunks, gridRadius, preferAdjacentKeys =
   for (const rawChunk of shuffledArray(chunks)) {
     if (totalPlaced >= PLACE_SUFFIX_MAX) break;
 
-    const chunk = String(rawChunk).toUpperCase().replace(/[^A-Z]/g, '');
+    const chunk = sanitizePhrase(rawChunk);
     if (!chunk) continue;
 
     // Build the candidate start list:

@@ -1,4 +1,4 @@
-import { isValidCoord, hexKey, ADJ_DIRS } from './gridCoords.js';
+import { isValidCoord, hexKey, hexDistance, ADJ_DIRS } from './gridCoords.js';
 import { shuffledArray } from './utils.js';
 
 
@@ -7,7 +7,7 @@ function edgeDepth(q, r, radius) {
   // axial coords; tiles inside a hex of given radius satisfy:
   //   max(|q|, |r|, |q + r|) <= radius
   // depth 0 = on the wall; higher = deeper inside
-  return radius - Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+  return radius - hexDistance(q, r);
 }
 
 

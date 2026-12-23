@@ -18,7 +18,7 @@ import { isValidWord } from './gameLogic.js';
 import { createTile }  from './tileFactory.js';
 import { Hex, Layout, Point } from './gridLayout.js';
 import { OrientationPointy }  from './gridOrientation.js';
-import { initSvg }            from './svgKit.js';
+import { buildDefs, initSvg } from './svgKit.js';
 import { unlockAudioContext, preloadBuffers, playSound, stopSound } from './audioEngine.js';
 import { getXPData, addXP, calcWordXP, getXPForLevel, updateXPBar as updateXPBarFn } from './hexacoreXP.js';
 import { getDailyQuests, getWeeklyQuest, updateQuestProgress, openQuestsModal, initQuests, showQuestCompleteToast } from './hexacoreQuests.js';
@@ -38,20 +38,13 @@ import { getProfile, updateProfile, openProfileModal } from './hexacoreProfile.j
 import { updateAchievementProgress } from './hexacoreAchievements.js';
 import { updateStatTracking, saveSessionHistory, updateStats } from './hexacoreStats.js';
 import { openModeSelectModal } from './hexacoreModeSelect.js';
-import { mkSeededRng } from './hexacoreDailyGenerator.js';
-
-/* ── Hexacore-specific letter point values ─────────────────────── */
-const HX_LETTER_POINTS = {
-  A: 2, E: 2, I: 2, O: 2,
-  U: 3, R: 3, S: 3, T: 3, L: 3, N: 3,
-  D: 4, H: 4, Y: 4, G: 4,
-  C: 5, M: 5, P: 5,
-  K: 6,
-  B: 7, F: 7,
-  V: 8,
-  W: 9, J: 9,
-  Q: 10, X: 10, Z: 10,
-};
+import {
+  LETTER_POINTS as HX_LETTER_POINTS,
+  DAILY_PORTAL_ENTRY_CORNERS as HX_PORTAL_ENTRY_POOL,
+  DAILY_PORTAL_EXIT_CORNERS as HX_PORTAL_EXIT_POOL,
+} from './hexacoreDailyGenerator.js';
+import { hexKey as hxKey } from './gridCoords.js';
+import { easternDateStr, escapeHtml, loadJSON, mkSeededRng, saveJSON } from './utils.js';
 
 /* ── Hexacore-specific word length multipliers ──────────────────── */
 const HX_LENGTH_MULTIPLIERS = {
@@ -87,12 +80,35 @@ function hxIsDailyUnlimitedMode() {
   return hxGameMode === 'hexacoreDailyUnlimited';
 }
 
-/* ── Gem tile type set (module-level for shared use) ───────────── */
-const HX_GEM_TYPES = new Set([
-  'gemEmerald', 'gemGold', 'gemSapphire',
-  'gemPearl', 'gemTanzanite', 'gemRuby', 'gemDiamond',
-  'gemAquamarine', 'gemTopaz', 'gemOpal', 'gemImperialJade', 'gemAlexandrite',
-]);
+/* ── Gem scoring constants ─────────────────────────────────────── */
+const GEM_MULTIPLIERS = {
+  gemEmerald:      2,
+  gemGold:         3,
+  gemSapphire:     4,
+  gemPearl:        5,
+  gemTanzanite:    6,
+  gemRuby:         7,
+  gemDiamond:      8,
+  gemAquamarine:   9,
+  gemTopaz:        10,
+  gemOpal:         11,
+  gemImperialJade: 12,
+  gemAlexandrite:  13,
+};
+// Count bonus = number of unique gem types used (diversity bonus).
+// e.g. 3 Emeralds → 1 unique type → count bonus = 1
+
+/* ── Gem tile types (module-level for shared use) ──────────────── */
+// GEM_MULTIPLIERS is the one list of gem types: the type set, the per-type hxState arrays, the CSS classes
+// and the board-gem lookup below are all derived from it.
+const HX_GEM_TYPE_LIST = Object.keys(GEM_MULTIPLIERS);
+const HX_GEM_TYPES = new Set(HX_GEM_TYPE_LIST);
+
+/** CSS class for a gem tile type: 'gemImperialJade' → 'hx-gem-imperialjade'. */
+const hxGemClass = (type) => 'hx-gem-' + type.slice(3).toLowerCase();
+
+/** Every gem tile in an hxState-shaped object, in HX_GEM_TYPE_LIST order. */
+const getBoardGems = (state) => HX_GEM_TYPE_LIST.flatMap(g => state[`${g}Tiles`]);
 /* ── Animation timing constants (easy to tune) ─────────────────── */
 const WORD_TILE_STAGGER_MS      = 55;  // ms stagger between each consumed tile pop-out
 const REFILL_COL_TILE_STAGGER_MS = 40; // ms stagger between tiles within a refill column
@@ -247,107 +263,80 @@ function randomDigraph(rng = Math.random) {
 }
 
 /* ── Portal system ─────────────────────────────────────────────── */
-/** Edge-perimeter tiles on the upper/right side of the radius-4 hex grid that may become portal entries. */
-const HX_PORTAL_ENTRY_POOL = [
-  { q:  0, r: -4 },
-  { q:  1, r: -4 },
-  { q:  2, r: -4 },
-  { q:  3, r: -4 },
-  { q:  4, r: -4 },
-  { q: -1, r: -3 },
-  { q:  4, r: -3 },
-  { q: -2, r: -2 },
-  { q:  4, r: -2 },
-  { q: -3, r: -1 },
-  { q:  4, r: -1 },
-];
-
-/** Edge-perimeter tiles on the lower/left side of the radius-4 hex grid that may become portal exits. */
-const HX_PORTAL_EXIT_POOL = [
-  { q: -4, r:  1 },
-  { q:  3, r:  1 },
-  { q: -4, r:  2 },
-  { q:  2, r:  2 },
-  { q: -4, r:  3 },
-  { q:  1, r:  3 },
-  { q: -4, r:  4 },
-  { q: -3, r:  4 },
-  { q: -2, r:  4 },
-  { q: -1, r:  4 },
-  { q:  0, r:  4 },
-];
+// HX_PORTAL_ENTRY_POOL (upper/right edge tiles) and HX_PORTAL_EXIT_POOL (lower/left edge tiles) of the
+// radius-4 grid are imported from hexacoreDailyGenerator.js, which uses the same pools for daily boards.
 
 /* ── Module-level state ────────────────────────────────────────── */
-const hxState = {
-  score:           0,
-  words:           [],
-  tiles:           [],
-  emberTiles:      [],
-  prismTiles:      [],
-  runeTiles:       [],
-  digraphTiles:    [],
-  gemEmeraldTiles:   [],
-  gemGoldTiles:      [],
-  gemSapphireTiles:  [],
-  gemPearlTiles:     [],
-  gemTanzaniteTiles: [],
-  gemRubyTiles:      [],
-  gemDiamondTiles:   [],
-  gemAquamarineTiles:   [],
-  gemTopazTiles:        [],
-  gemOpalTiles:         [],
-  gemImperialJadeTiles: [],
-  gemAlexandriteTiles:  [],
-  amethystTiles:   [],
-  seleniteTiles:   [],
-  oracleTiles:     [],
-  beaconTiles:     [],
-  eclipseTiles:    [],
-  lodestoneTiles:  [],
-  lexiconTiles:    [],
-  amethystCount:   0,
-  seleniteCount:   0,
-  oracleCount:     0,
-  beaconCount:     0,
-  eclipseCount:    0,
-  lodestoneCount:  0,
-  lexiconCount:    0,
-  gameOver:        false,
-  active:          false,
+// A brand-new session state. hxState is created from it, and startHexacore() re-seeds hxState from it.
+function makeFreshHxState() {
+  return {
+    score:           0,
+    words:           [],
+    tiles:           [],
+    emberTiles:      [],
+    prismTiles:      [],
+    runeTiles:       [],
+    digraphTiles:    [],
+    ...Object.fromEntries(HX_GEM_TYPE_LIST.map(g => [`${g}Tiles`, []])),
+    amethystTiles:   [],
+    seleniteTiles:   [],
+    oracleTiles:     [],
+    beaconTiles:     [],
+    eclipseTiles:    [],
+    lodestoneTiles:  [],
+    lexiconTiles:    [],
+    amethystCount:   0,
+    seleniteCount:   0,
+    oracleCount:     0,
+    beaconCount:     0,
+    eclipseCount:    0,
+    lodestoneCount:  0,
+    lexiconCount:    0,
+    gameOver:        false,
+    active:          false,  // set to true after the intro animation completes
 
-  // Active power-up effect flags
-  eclipseActive:   false,  // next word uses inverted letter values
-  lodestoneActive: false,  // next word grants +1 reuse multiplier bonus
+    // Active power-up effect flags
+    eclipseActive:   false,  // next word uses inverted letter values
+    lodestoneActive: false,  // next word grants +1 reuse multiplier bonus
 
-  // Achievement tracking (per session)
-  achievements: {
-    portalWordsUsed:    0,   // number of words submitted using the portal
-    oracleAwarded:      false,
-    beaconAwarded:      false,
-    eclipseAwarded:     false,
-    lodestoneAwarded:   false,
-    lexiconAwarded:     false,
-  },
+    // Achievement tracking (per session)
+    achievements: {
+      portalWordsUsed:    0,   // number of words submitted using the portal
+      oracleAwarded:      false,
+      beaconAwarded:      false,
+      eclipseAwarded:     false,
+      lodestoneAwarded:   false,
+      lexiconAwarded:     false,
+    },
 
-  // Portal system
-  wordsSubmitted: 0,      // total words successfully submitted this session
-  portalOpen:     false,  // whether a portal pair is currently active
-  portalUsed:     false,  // whether the portal was traversed (closed on next word)
-  portalEntry:    null,   // { q, r, s } coordinate of the entry portal tile
-  portalExit:     null,   // { q, r, s } coordinate of the exit portal tile
-  portalWordsRemaining: 0, // words left before portal auto-closes (3 when opened)
-  dailyBoardDate: null,
-  dailyMetadata: null,
-  dailySpecialTiles: null,
-  dailyStartMs: 0,
-  dailySubmitted: false,
-  dailyFinalScore: 0,
-  dailyPenalty: 0,
-  dailyTilesUsed: 0,
-  hintsUsed: 0,
-  discoveredOptimalWordIndices: [],
-  dailyHintState: {},
-};
+    // Portal system
+    wordsSubmitted: 0,      // total words successfully submitted this session
+    portalOpen:     false,  // whether a portal pair is currently active
+    portalUsed:     false,  // whether the portal was traversed (closed on next word)
+    portalEntry:    null,   // { q, r, s } coordinate of the entry portal tile
+    portalExit:     null,   // { q, r, s } coordinate of the exit portal tile
+    portalWordsRemaining: 0, // words left before portal auto-closes (3 when opened)
+    dailyBoardDate: null,
+    dailyMetadata: null,
+    dailySpecialTiles: null,
+    dailyStartMs: 0,
+    dailySubmitted: false,
+    dailyFinalScore: 0,
+    dailyPenalty: 0,
+    dailyTilesUsed: 0,
+    hintsUsed: 0,
+    discoveredOptimalWordIndices: [],
+    dailyHintState: {},
+  };
+}
+
+const hxState = makeFreshHxState();
+
+// Every special tile type that has its own hxState[`${type}Tiles`] array (normal tiles have none)
+const HX_TILE_TYPES = ['ember', 'prism', 'rune', 'digraph', ...HX_GEM_TYPE_LIST, 'amethyst', 'selenite', ...HX_ACHIEVEMENT_TILE_ORDER];
+
+/** The hxState array holding tiles of `type` (undefined for normal / unknown types). */
+const hxTilesOfType = (type) => (HX_TILE_TYPES.includes(type) ? hxState[`${type}Tiles`] : undefined);
 
 // Maps each tile object → the hxState type-array it belongs to (single O(1) lookup on removal)
 const _hxTileTypeRegistry = new Map();
@@ -412,8 +401,6 @@ let hxSeleniteFirstTile  = null;  // first tile selected in selenite swap
 let _pendingLevelUpLevel = null;
 
 /* ── Pure helpers ──────────────────────────────────────────────── */
-function hxKey(q, r) { return `${q},${r}`; }
-
 function makeLayout() {
   return new Layout(
     OrientationPointy,
@@ -602,6 +589,22 @@ function updatePortalActiveState() {
   });
 }
 
+/** Opens a portal pair on the board positions `entry` and `exit` ({ q, r }) and draws it. */
+function setPortalPair(entry, exit) {
+  hxState.portalOpen           = true;
+  hxState.portalUsed           = false;
+  hxState.portalEntry          = { q: entry.q, r: entry.r, s: -entry.q - entry.r };
+  hxState.portalExit           = { q: exit.q, r: exit.r, s: -exit.q - exit.r };
+  hxState.portalWordsRemaining = 5;
+  applyPortalVisuals();
+}
+
+/** The tiles currently on the open portal's entry / exit positions ([null, null] while no portal is open). */
+function capturePortalTiles() {
+  const tileAt = (pos) => (hxState.portalOpen && pos ? hxTileMap.get(hxKey(pos.q, pos.r)) : null);
+  return [tileAt(hxState.portalEntry), tileAt(hxState.portalExit)];
+}
+
 /**
  * Randomly selects one tile from the entry pool and one from the exit pool and
  * opens them as a portal pair.  Does nothing if no tiles from either pool exist
@@ -614,12 +617,7 @@ function openPortal() {
   if (availableEntries.length < 1 || availableExits.length < 1) return;
   const ep = availableEntries[Math.floor(Math.random() * availableEntries.length)];
   const xp = availableExits[Math.floor(Math.random() * availableExits.length)];
-  hxState.portalOpen  = true;
-  hxState.portalUsed  = false;
-  hxState.portalEntry = { q: ep.q, r: ep.r, s: -ep.q - ep.r };
-  hxState.portalExit  = { q: xp.q, r: xp.r, s: -xp.q - xp.r };
-  hxState.portalWordsRemaining = 5;
-  applyPortalVisuals();
+  setPortalPair(ep, xp);
 
   // Play spawn flash on both portal tiles
   [hxState.portalEntry, hxState.portalExit].forEach(pos => {
@@ -704,14 +702,6 @@ function transferPortalIfMoved(preGravityEntryTile, preGravityExitTile) {
 
   // Reapply visuals to whatever tiles are now at the fixed portal coordinates
   applyPortalVisuals();
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 /* ── Tile geometry repositioning ───────────────────────────────── */
@@ -866,17 +856,17 @@ async function animateTileMovesStaggered(moves) {
 
 
 /* ── Tile type styling ─────────────────────────────────────────── */
+// Every CSS class applyTileType may put on a tile polygon (all removed before the current type's class is added)
+const HX_TILE_TYPE_CLASSES = [
+  'hx-ember', 'hx-prism', 'hx-rune', 'hx-digraph',
+  ...HX_GEM_TYPE_LIST.map(hxGemClass),
+  'hx-amethyst', 'hx-selenite',
+  ...HX_ACHIEVEMENT_TILE_ORDER.map(type => `hx-${type}`),
+];
+
 function applyTileType(tile) {
   const poly = tile.element.querySelector('polygon');
-  poly.classList.remove(
-    'hx-ember', 'hx-prism', 'hx-rune', 'hx-digraph',
-    'hx-gem-emerald', 'hx-gem-gold', 'hx-gem-sapphire',
-    'hx-gem-pearl', 'hx-gem-tanzanite', 'hx-gem-ruby', 'hx-gem-diamond',
-    'hx-gem-aquamarine', 'hx-gem-topaz', 'hx-gem-opal',
-    'hx-gem-imperialjade', 'hx-gem-alexandrite',
-    'hx-amethyst', 'hx-selenite',
-    'hx-oracle', 'hx-beacon', 'hx-eclipse', 'hx-lodestone', 'hx-lexicon',
-  );
+  poly.classList.remove(...HX_TILE_TYPE_CLASSES);
   tile.element.querySelector('.hx-type-icon')?.remove();
   // Reset letter font size (may have been reduced for digraph)
   tile.textLetter.setAttribute('font-size', '28');
@@ -901,30 +891,8 @@ function applyTileType(tile) {
     tile.textPoint.textContent  = '?';
     // Sparkle fallback for browsers without :has() support
     tile.textLetter.classList.add('hx-sparkle-rune');
-  } else if (tile.tileType === 'gemEmerald') {
-    poly.classList.add('hx-gem-emerald');
-  } else if (tile.tileType === 'gemGold') {
-    poly.classList.add('hx-gem-gold');
-  } else if (tile.tileType === 'gemSapphire') {
-    poly.classList.add('hx-gem-sapphire');
-  } else if (tile.tileType === 'gemPearl') {
-    poly.classList.add('hx-gem-pearl');
-  } else if (tile.tileType === 'gemTanzanite') {
-    poly.classList.add('hx-gem-tanzanite');
-  } else if (tile.tileType === 'gemRuby') {
-    poly.classList.add('hx-gem-ruby');
-  } else if (tile.tileType === 'gemDiamond') {
-    poly.classList.add('hx-gem-diamond');
-  } else if (tile.tileType === 'gemAquamarine') {
-    poly.classList.add('hx-gem-aquamarine');
-  } else if (tile.tileType === 'gemTopaz') {
-    poly.classList.add('hx-gem-topaz');
-  } else if (tile.tileType === 'gemOpal') {
-    poly.classList.add('hx-gem-opal');
-  } else if (tile.tileType === 'gemImperialJade') {
-    poly.classList.add('hx-gem-imperialjade');
-  } else if (tile.tileType === 'gemAlexandrite') {
-    poly.classList.add('hx-gem-alexandrite');
+  } else if (HX_GEM_TYPES.has(tile.tileType)) {
+    poly.classList.add(hxGemClass(tile.tileType));
   } else if (tile.tileType === 'amethyst') {
     poly.classList.add('hx-amethyst');
     // Sparkle fallback for browsers without :has() support
@@ -933,28 +901,8 @@ function applyTileType(tile) {
     poly.classList.add('hx-selenite');
     // Sparkle fallback for browsers without :has() support
     tile.textLetter.classList.add('hx-sparkle-selenite');
-  } else if (tile.tileType === 'oracle') {
-    poly.classList.add('hx-oracle');
-    tile.textLetter.classList.add('hx-achievement-tile-letter');
-    tile.textLetter.setAttribute('dominant-baseline', 'central');
-    tile.textPoint.textContent  = '';
-  } else if (tile.tileType === 'beacon') {
-    poly.classList.add('hx-beacon');
-    tile.textLetter.classList.add('hx-achievement-tile-letter');
-    tile.textLetter.setAttribute('dominant-baseline', 'central');
-    tile.textPoint.textContent  = '';
-  } else if (tile.tileType === 'eclipse') {
-    poly.classList.add('hx-eclipse');
-    tile.textLetter.classList.add('hx-achievement-tile-letter');
-    tile.textLetter.setAttribute('dominant-baseline', 'central');
-    tile.textPoint.textContent  = '';
-  } else if (tile.tileType === 'lodestone') {
-    poly.classList.add('hx-lodestone');
-    tile.textLetter.classList.add('hx-achievement-tile-letter');
-    tile.textLetter.setAttribute('dominant-baseline', 'central');
-    tile.textPoint.textContent  = '';
-  } else if (tile.tileType === 'lexicon') {
-    poly.classList.add('hx-lexicon');
+  } else if (HX_ACHIEVEMENT_TILE_ORDER.includes(tile.tileType)) {
+    poly.classList.add(`hx-${tile.tileType}`);
     tile.textLetter.classList.add('hx-achievement-tile-letter');
     tile.textLetter.setAttribute('dominant-baseline', 'central');
     tile.textPoint.textContent  = '';
@@ -962,351 +910,84 @@ function applyTileType(tile) {
 }
 
 /* ── SVG gradient defs ─────────────────────────────────────────── */
+// [id, [x1, y1, x2, y2], [[offset, color], ...]] — appended to <defs> in this order, each only if its id is not
+// already in the document. Most run corner to corner (DIAGONAL).
+const DIAGONAL = ['0%', '0%', '100%', '100%'];
+const HX_GRADIENTS = [
+  // Ember — black-red → orange → pale gold
+  ['hx-ember-gradient', ['20%', '100%', '80%', '0%'],
+    [['0%', '#260000'], ['30%', '#b91c1c'], ['60%', '#f97316'], ['85%', '#fbbf24'], ['100%', '#fef3c7']]],
+  // Prism: deep violet → electric rose
+  ['hx-prism-gradient', DIAGONAL, [['0%', '#1a0040'], ['100%', '#db2777']]],
+  // Portal: shiny matte black — near-black base with a subtle dark-steel sheen
+  ['hx-portal-gradient', ['20%', '0%', '80%', '100%'],
+    [['0%', '#050505'], ['35%', '#1c1c1e'], ['55%', '#2a2a2d'], ['75%', '#111113'], ['100%', '#050505']]],
+  // Rune: imperial violet base with gilded highlights
+  ['hx-rune-gradient', ['50%', '100%', '50%', '0%'],
+    [['0%', '#1f1033'], ['55%', '#5b21b6'], ['100%', '#fbbf24']]],
+  ['hx-gem-emerald-gradient', DIAGONAL, [['0%', '#16a34a'], ['100%', '#4ade80']]],
+  // Gold — bright lemon yellow (separated from Topaz and Ember which are orange)
+  ['hx-gem-gold-gradient', DIAGONAL, [['0%', '#92400e'], ['50%', '#eab308'], ['100%', '#fef08a']]],
+  ['hx-gem-sapphire-gradient', DIAGONAL, [['0%', '#1d4ed8'], ['100%', '#93c5fd']]],
+  ['hx-gem-pearl-gradient', DIAGONAL, [['0%', '#d4c5a9'], ['100%', '#ffffff']]],
+  // Tanzanite — deep navy blue (separated from Rune and Amethyst purples)
+  ['hx-gem-tanzanite-gradient', DIAGONAL, [['0%', '#020617'], ['50%', '#1e3a8a'], ['100%', '#60a5fa']]],
+  ['hx-gem-ruby-gradient', DIAGONAL, [['0%', '#7f1d1d'], ['100%', '#ef4444']]],
+  // Diamond — steel silver (separated from Selenite moonstone blue-white)
+  ['hx-gem-diamond-gradient', DIAGONAL, [['0%', '#334155'], ['50%', '#94a3b8'], ['100%', '#f1f5f9']]],
+  ['hx-gem-aquamarine-gradient', DIAGONAL, [['0%', '#0891b2'], ['100%', '#67e8f9']]],
+  // Topaz — warm orange (clearly orange, Gold is clearly yellow)
+  ['hx-gem-topaz-gradient', DIAGONAL, [['0%', '#7c2d12'], ['50%', '#ea580c'], ['100%', '#fdba74']]],
+  ['hx-gem-opal-gradient', DIAGONAL, [['0%', '#c4b5fd'], ['100%', '#ffffff']]],
+  ['hx-gem-imperialjade-gradient', DIAGONAL, [['0%', '#064e3b'], ['100%', '#34d399']]],
+  // Alexandrite — vivid fuchsia (removed green overlap with Imperial Jade)
+  ['hx-gem-alexandrite-gradient', DIAGONAL,
+    [['0%', '#4a044e'], ['33%', '#a21caf'], ['67%', '#e879f9'], ['100%', '#fce7f3']]],
+  // Amethyst — obsidian → royal purple → electric fuchsia
+  ['hx-amethyst-gradient', ['100%', '100%', '0%', '0%'],
+    [['0%', '#1a0028'], ['50%', '#7e22ce'], ['100%', '#d946ef']]],
+  // Selenite — deep ocean → arctic teal → crystal ice
+  ['hx-selenite-gradient', ['0%', '100%', '0%', '0%'],
+    [['0%', '#030712'], ['35%', '#0c4a6e'], ['70%', '#0ea5e9'], ['100%', '#e0f2fe']]],
+  // Oracle — moonstone silver → opal shimmer → luminous white
+  ['hx-oracle-gradient', ['0%', '100%', '100%', '0%'],
+    [['0%', '#1e293b'], ['45%', '#64748b'], ['80%', '#cbd5e1'], ['100%', '#f8fafc']]],
+  // Beacon — deep amber → gold → sunburst yellow
+  ['hx-beacon-gradient', ['0%', '100%', '100%', '0%'],
+    [['0%', '#451a03'], ['40%', '#b45309'], ['75%', '#f59e0b'], ['100%', '#fef08a']]],
+  // Eclipse — obsidian → deep charcoal → shadow violet
+  ['hx-eclipse-gradient', ['50%', '100%', '50%', '0%'],
+    [['0%', '#020617'], ['45%', '#1c1917'], ['80%', '#292524'], ['100%', '#4c1d95']]],
+  // Lodestone — iron dark → steel mid → chrome highlight
+  ['hx-lodestone-gradient', ['0%', '100%', '100%', '0%'],
+    [['0%', '#18181b'], ['40%', '#3f3f46'], ['75%', '#a1a1aa'], ['100%', '#e4e4e7']]],
+  // Lexicon — rainbow prismatic 6-stop spectrum
+  ['hx-lexicon-gradient', DIAGONAL,
+    [['0%', '#dc2626'], ['20%', '#ea580c'], ['40%', '#16a34a'], ['60%', '#2563eb'], ['80%', '#7c3aed'], ['100%', '#db2777']]],
+];
+
 function injectSvgDefs(svg) {
-  let defs = svg.querySelector('defs');
-  if (!defs) {
-    defs = document.createElementNS(SVG_NS, 'defs');
-    svg.insertBefore(defs, svg.firstChild);
-  }
+  buildDefs(svg); // <defs> (created when missing) + the shared hover-glow filter — svgKit.js
+  const defs = svg.querySelector('defs');
 
-  function ensureFilter(id) {
-    if (defs.querySelector(`#${id}`)) return;
-    const filter = document.createElementNS(SVG_NS, 'filter');
-    filter.setAttribute('id', id);
-    filter.setAttribute('filterUnits', 'objectBoundingBox');
-    filter.setAttribute('x', '-30%'); filter.setAttribute('y', '-30%');
-    filter.setAttribute('width', '160%'); filter.setAttribute('height', '160%');
-    const blur = document.createElementNS(SVG_NS, 'feGaussianBlur');
-    blur.setAttribute('in', 'SourceGraphic');
-    blur.setAttribute('stdDeviation', '3');
-    blur.setAttribute('result', 'blur');
-    const merge = document.createElementNS(SVG_NS, 'feMerge');
-    const m1 = document.createElementNS(SVG_NS, 'feMergeNode'); m1.setAttribute('in', 'blur');
-    const m2 = document.createElementNS(SVG_NS, 'feMergeNode'); m2.setAttribute('in', 'SourceGraphic');
-    merge.append(m1, m2);
-    filter.append(blur, merge);
-    defs.appendChild(filter);
-  }
-
-  function ensureLinearGradient(id, c1, c2) {
-    if (document.getElementById(id)) return;
+  for (const [id, [x1, y1, x2, y2], stops] of HX_GRADIENTS) {
+    if (document.getElementById(id)) continue;
     const grad = document.createElementNS(SVG_NS, 'linearGradient');
     grad.setAttribute('id', id);
-    grad.setAttribute('x1', '0%'); grad.setAttribute('y1', '0%');
-    grad.setAttribute('x2', '100%'); grad.setAttribute('y2', '100%');
-    const s1 = document.createElementNS(SVG_NS, 'stop');
-    s1.setAttribute('offset', '0%'); s1.setAttribute('stop-color', c1);
-    const s2 = document.createElementNS(SVG_NS, 'stop');
-    s2.setAttribute('offset', '100%'); s2.setAttribute('stop-color', c2);
-    grad.append(s1, s2);
+    grad.setAttribute('x1', x1); grad.setAttribute('y1', y1);
+    grad.setAttribute('x2', x2); grad.setAttribute('y2', y2);
+    for (const [offset, color] of stops) {
+      const stop = document.createElementNS(SVG_NS, 'stop');
+      stop.setAttribute('offset', offset);
+      stop.setAttribute('stop-color', color);
+      grad.appendChild(stop);
+    }
     defs.appendChild(grad);
   }
-
-  ensureFilter('hoverGlow');
-  if (!document.getElementById('hx-ember-gradient')) {
-    const emberGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    emberGrad.setAttribute('id', 'hx-ember-gradient');
-    emberGrad.setAttribute('x1', '20%'); emberGrad.setAttribute('y1', '100%');
-    emberGrad.setAttribute('x2', '80%'); emberGrad.setAttribute('y2', '0%');
-    [
-      ['0%',   '#260000'],
-      ['30%',  '#b91c1c'],
-      ['60%',  '#f97316'],
-      ['85%',  '#fbbf24'],
-      ['100%', '#fef3c7'],
-    ].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset);
-      s.setAttribute('stop-color', color);
-      emberGrad.appendChild(s);
-    });
-    defs.appendChild(emberGrad);
-  }
-  // Prism: deep violet → electric rose
-  ensureLinearGradient('hx-prism-gradient',    '#1a0040', '#db2777');
-  // Portal: shiny matte black — near-black base with a subtle dark-steel sheen
-  if (!document.getElementById('hx-portal-gradient')) {
-    const portalGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    portalGrad.setAttribute('id', 'hx-portal-gradient');
-    portalGrad.setAttribute('x1', '20%'); portalGrad.setAttribute('y1', '0%');
-    portalGrad.setAttribute('x2', '80%'); portalGrad.setAttribute('y2', '100%');
-    [
-      ['0%',   '#050505'],
-      ['35%',  '#1c1c1e'],
-      ['55%',  '#2a2a2d'],
-      ['75%',  '#111113'],
-      ['100%', '#050505'],
-    ].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset);
-      s.setAttribute('stop-color', color);
-      portalGrad.appendChild(s);
-    });
-    defs.appendChild(portalGrad);
-  }
-  // Rune: imperial violet base with gilded highlights
-  if (!document.getElementById('hx-rune-gradient')) {
-    const runeGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    runeGrad.setAttribute('id', 'hx-rune-gradient');
-    runeGrad.setAttribute('x1', '50%'); runeGrad.setAttribute('y1', '100%');
-    runeGrad.setAttribute('x2', '50%'); runeGrad.setAttribute('y2', '0%');
-    [
-      ['0%',   '#1f1033'],
-      ['55%',  '#5b21b6'],
-      ['100%', '#fbbf24'],
-    ].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset);
-      s.setAttribute('stop-color', color);
-      runeGrad.appendChild(s);
-    });
-    defs.appendChild(runeGrad);
-  }
-  ensureLinearGradient('hx-gem-emerald-gradient',   '#16a34a', '#4ade80');
-
-  // Gold — bright lemon yellow (separated from Topaz and Ember which are orange)
-  if (!document.getElementById('hx-gem-gold-gradient')) {
-    const goldGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    goldGrad.setAttribute('id', 'hx-gem-gold-gradient');
-    goldGrad.setAttribute('x1', '0%'); goldGrad.setAttribute('y1', '0%');
-    goldGrad.setAttribute('x2', '100%'); goldGrad.setAttribute('y2', '100%');
-    [['0%', '#92400e'], ['50%', '#eab308'], ['100%', '#fef08a']].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset); s.setAttribute('stop-color', color);
-      goldGrad.appendChild(s);
-    });
-    defs.appendChild(goldGrad);
-  }
-
-  ensureLinearGradient('hx-gem-sapphire-gradient',   '#1d4ed8', '#93c5fd');
-  ensureLinearGradient('hx-gem-pearl-gradient',      '#d4c5a9', '#ffffff');
-
-  // Tanzanite — deep navy blue (separated from Rune and Amethyst purples)
-  if (!document.getElementById('hx-gem-tanzanite-gradient')) {
-    const tanzaniteGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    tanzaniteGrad.setAttribute('id', 'hx-gem-tanzanite-gradient');
-    tanzaniteGrad.setAttribute('x1', '0%'); tanzaniteGrad.setAttribute('y1', '0%');
-    tanzaniteGrad.setAttribute('x2', '100%'); tanzaniteGrad.setAttribute('y2', '100%');
-    [['0%', '#020617'], ['50%', '#1e3a8a'], ['100%', '#60a5fa']].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset); s.setAttribute('stop-color', color);
-      tanzaniteGrad.appendChild(s);
-    });
-    defs.appendChild(tanzaniteGrad);
-  }
-
-  ensureLinearGradient('hx-gem-ruby-gradient',       '#7f1d1d', '#ef4444');
-
-  // Diamond — steel silver (separated from Selenite moonstone blue-white)
-  if (!document.getElementById('hx-gem-diamond-gradient')) {
-    const diamondGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    diamondGrad.setAttribute('id', 'hx-gem-diamond-gradient');
-    diamondGrad.setAttribute('x1', '0%'); diamondGrad.setAttribute('y1', '0%');
-    diamondGrad.setAttribute('x2', '100%'); diamondGrad.setAttribute('y2', '100%');
-    [['0%', '#334155'], ['50%', '#94a3b8'], ['100%', '#f1f5f9']].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset); s.setAttribute('stop-color', color);
-      diamondGrad.appendChild(s);
-    });
-    defs.appendChild(diamondGrad);
-  }
-
-  ensureLinearGradient('hx-gem-aquamarine-gradient',  '#0891b2', '#67e8f9');
-
-  // Topaz — warm orange (clearly orange, Gold is clearly yellow)
-  if (!document.getElementById('hx-gem-topaz-gradient')) {
-    const topazGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    topazGrad.setAttribute('id', 'hx-gem-topaz-gradient');
-    topazGrad.setAttribute('x1', '0%'); topazGrad.setAttribute('y1', '0%');
-    topazGrad.setAttribute('x2', '100%'); topazGrad.setAttribute('y2', '100%');
-    [['0%', '#7c2d12'], ['50%', '#ea580c'], ['100%', '#fdba74']].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset); s.setAttribute('stop-color', color);
-      topazGrad.appendChild(s);
-    });
-    defs.appendChild(topazGrad);
-  }
-
-  ensureLinearGradient('hx-gem-opal-gradient',        '#c4b5fd', '#ffffff');
-  ensureLinearGradient('hx-gem-imperialjade-gradient','#064e3b', '#34d399');
-
-  // Alexandrite — vivid fuchsia (removed green overlap with Imperial Jade)
-  if (!document.getElementById('hx-gem-alexandrite-gradient')) {
-    const alexGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    alexGrad.setAttribute('id', 'hx-gem-alexandrite-gradient');
-    alexGrad.setAttribute('x1', '0%'); alexGrad.setAttribute('y1', '0%');
-    alexGrad.setAttribute('x2', '100%'); alexGrad.setAttribute('y2', '100%');
-    [['0%', '#4a044e'], ['33%', '#a21caf'], ['67%', '#e879f9'], ['100%', '#fce7f3']].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset); s.setAttribute('stop-color', color);
-      alexGrad.appendChild(s);
-    });
-    defs.appendChild(alexGrad);
-  }
-
-  // Amethyst — obsidian → royal purple → electric fuchsia
-  if (!document.getElementById('hx-amethyst-gradient')) {
-    const amethystGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    amethystGrad.setAttribute('id', 'hx-amethyst-gradient');
-    amethystGrad.setAttribute('x1', '100%'); amethystGrad.setAttribute('y1', '100%');
-    amethystGrad.setAttribute('x2', '0%');   amethystGrad.setAttribute('y2', '0%');
-    [
-      ['0%',   '#1a0028'],
-      ['50%',  '#7e22ce'],
-      ['100%', '#d946ef'],
-    ].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset);
-      s.setAttribute('stop-color', color);
-      amethystGrad.appendChild(s);
-    });
-    defs.appendChild(amethystGrad);
-  }
-
-  // Selenite — deep ocean → arctic teal → crystal ice
-  if (!document.getElementById('hx-selenite-gradient')) {
-    const seleniteGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    seleniteGrad.setAttribute('id', 'hx-selenite-gradient');
-    seleniteGrad.setAttribute('x1', '0%'); seleniteGrad.setAttribute('y1', '100%');
-    seleniteGrad.setAttribute('x2', '0%'); seleniteGrad.setAttribute('y2', '0%');
-    [
-      ['0%',   '#030712'],
-      ['35%',  '#0c4a6e'],
-      ['70%',  '#0ea5e9'],
-      ['100%', '#e0f2fe'],
-    ].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset);
-      s.setAttribute('stop-color', color);
-      seleniteGrad.appendChild(s);
-    });
-    defs.appendChild(seleniteGrad);
-  }
-
-  // Oracle — moonstone silver → opal shimmer → luminous white
-  if (!document.getElementById('hx-oracle-gradient')) {
-    const oracleGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    oracleGrad.setAttribute('id', 'hx-oracle-gradient');
-    oracleGrad.setAttribute('x1', '0%'); oracleGrad.setAttribute('y1', '100%');
-    oracleGrad.setAttribute('x2', '100%'); oracleGrad.setAttribute('y2', '0%');
-    [
-      ['0%',   '#1e293b'],
-      ['45%',  '#64748b'],
-      ['80%',  '#cbd5e1'],
-      ['100%', '#f8fafc'],
-    ].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset);
-      s.setAttribute('stop-color', color);
-      oracleGrad.appendChild(s);
-    });
-    defs.appendChild(oracleGrad);
-  }
-
-  // Beacon — deep amber → gold → sunburst yellow
-  if (!document.getElementById('hx-beacon-gradient')) {
-    const beaconGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    beaconGrad.setAttribute('id', 'hx-beacon-gradient');
-    beaconGrad.setAttribute('x1', '0%'); beaconGrad.setAttribute('y1', '100%');
-    beaconGrad.setAttribute('x2', '100%'); beaconGrad.setAttribute('y2', '0%');
-    [
-      ['0%',   '#451a03'],
-      ['40%',  '#b45309'],
-      ['75%',  '#f59e0b'],
-      ['100%', '#fef08a'],
-    ].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset);
-      s.setAttribute('stop-color', color);
-      beaconGrad.appendChild(s);
-    });
-    defs.appendChild(beaconGrad);
-  }
-
-  // Eclipse — obsidian → deep charcoal → shadow violet
-  if (!document.getElementById('hx-eclipse-gradient')) {
-    const eclipseGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    eclipseGrad.setAttribute('id', 'hx-eclipse-gradient');
-    eclipseGrad.setAttribute('x1', '50%'); eclipseGrad.setAttribute('y1', '100%');
-    eclipseGrad.setAttribute('x2', '50%'); eclipseGrad.setAttribute('y2', '0%');
-    [
-      ['0%',   '#020617'],
-      ['45%',  '#1c1917'],
-      ['80%',  '#292524'],
-      ['100%', '#4c1d95'],
-    ].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset);
-      s.setAttribute('stop-color', color);
-      eclipseGrad.appendChild(s);
-    });
-    defs.appendChild(eclipseGrad);
-  }
-
-  // Lodestone — iron dark → steel mid → chrome highlight
-  if (!document.getElementById('hx-lodestone-gradient')) {
-    const lodestoneGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    lodestoneGrad.setAttribute('id', 'hx-lodestone-gradient');
-    lodestoneGrad.setAttribute('x1', '0%'); lodestoneGrad.setAttribute('y1', '100%');
-    lodestoneGrad.setAttribute('x2', '100%'); lodestoneGrad.setAttribute('y2', '0%');
-    [
-      ['0%',   '#18181b'],
-      ['40%',  '#3f3f46'],
-      ['75%',  '#a1a1aa'],
-      ['100%', '#e4e4e7'],
-    ].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset);
-      s.setAttribute('stop-color', color);
-      lodestoneGrad.appendChild(s);
-    });
-    defs.appendChild(lodestoneGrad);
-  }
-
-  // Lexicon — rainbow prismatic 6-stop spectrum
-  if (!document.getElementById('hx-lexicon-gradient')) {
-    const lexiconGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    lexiconGrad.setAttribute('id', 'hx-lexicon-gradient');
-    lexiconGrad.setAttribute('x1', '0%'); lexiconGrad.setAttribute('y1', '0%');
-    lexiconGrad.setAttribute('x2', '100%'); lexiconGrad.setAttribute('y2', '100%');
-    [
-      ['0%',    '#dc2626'],
-      ['20%',   '#ea580c'],
-      ['40%',   '#16a34a'],
-      ['60%',   '#2563eb'],
-      ['80%',   '#7c3aed'],
-      ['100%',  '#db2777'],
-    ].forEach(([offset, color]) => {
-      const s = document.createElementNS(SVG_NS, 'stop');
-      s.setAttribute('offset', offset);
-      s.setAttribute('stop-color', color);
-      lexiconGrad.appendChild(s);
-    });
-    defs.appendChild(lexiconGrad);
-  }
 }
 
-function hxIsoDateLocal(d = new Date()) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-/** Returns the current date string in Eastern Time (America/New_York), yyyy-mm-dd.
- *  Daily boards reset at midnight ET so all players worldwide see the same puzzle. */
-function hxEasternDateStr() {
-  try {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/New_York',
-      year: 'numeric', month: '2-digit', day: '2-digit',
-    }).formatToParts(new Date());
-    const get = type => parts.find(p => p.type === type)?.value ?? '';
-    return `${get('year')}-${get('month')}-${get('day')}`;
-  } catch (_) {
-    return hxIsoDateLocal();
-  }
-}
+// Current date in Eastern Time (easternDateStr, utils.js): daily boards reset at midnight ET so all
+// players worldwide see the same puzzle.
 
 const HX_DAILY_COMPLETED_KEY = 'hxDailyCompleted';
 const HX_DAILY_BOARD_CACHE_PREFIX = 'hxDailyBoardCache_';
@@ -1329,61 +1010,47 @@ async function hxLoadDailyManifest() {
 
 /** Persist that the player has finished today's daily (ET date). */
 function hxMarkDailyCompleted() {
-  try { localStorage.setItem(HX_DAILY_COMPLETED_KEY, hxEasternDateStr()); } catch (_) {}
+  try { localStorage.setItem(HX_DAILY_COMPLETED_KEY, easternDateStr()); } catch (_) {}
 }
 
-async function loadDailyChallengeBoard(dateStr) {
-  const targetDate = dateStr || hxEasternDateStr();
-  const cacheKey = HX_DAILY_BOARD_CACHE_PREFIX + targetDate;
+// The daily board for `targetDate`: the per-date cache first (so every click yields the same puzzle), then the static
+// file (fetchStatic(date) → board or null), then the in-browser generator. The result is cached for the rest of the day.
+async function loadDailyBoard(targetDate, cachePrefix, fetchStatic, generateOptions) {
+  const cacheKey = cachePrefix + targetDate;
+  const cached = loadJSON(cacheKey);
+  if (cached) return cached;
 
-  // Return the cached board for this date so every click yields the same puzzle.
-  try {
-    const cached = localStorage.getItem(cacheKey);
-    if (cached) return JSON.parse(cached);
-  } catch (_) {}
-
-  let data;
-  const manifest = await hxLoadDailyManifest();
-  const canFetchFromStatic = !manifest || manifest.boards.some(b => b?.date === targetDate);
-
-  if (canFetchFromStatic) {
-    const res = await fetch(`/boards/daily/${targetDate}.json`);
-    if (res.ok) data = await res.json();
-  }
+  let data = await fetchStatic(targetDate);
 
   if (!data) {
     // Dev fallback when no prebuilt file exists
     const { generateDailyHexacoreBoard } = await import('./hexacoreDailyGenerator.js');
-    data = generateDailyHexacoreBoard({ date: targetDate });
+    data = generateDailyHexacoreBoard({ date: targetDate, ...generateOptions });
   }
 
-  // Cache so subsequent clicks (or page reloads) re-use the same board today.
-  try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch (_) {}
+  saveJSON(cacheKey, data);
   return data;
 }
 
+async function loadDailyChallengeBoard(dateStr) {
+  return loadDailyBoard(dateStr || easternDateStr(), HX_DAILY_BOARD_CACHE_PREFIX, async (targetDate) => {
+    const manifest = await hxLoadDailyManifest();
+    const canFetchFromStatic = !manifest || manifest.boards.some(b => b?.date === targetDate);
+    if (!canFetchFromStatic) return null;
+
+    const res = await fetch(`/boards/daily/${targetDate}.json`);
+    return res.ok ? await res.json() : null;
+  });
+}
+
 async function loadHexacoreDailyChallengeBoard(dateStr) {
-  const targetDate = dateStr || hxEasternDateStr();
-  const cacheKey = HX_HEXACORE_DAILY_BOARD_CACHE_PREFIX + targetDate;
-
-  try {
-    const cached = localStorage.getItem(cacheKey);
-    if (cached) return JSON.parse(cached);
-  } catch (_) {}
-
-  let data = null;
-  try {
-    const res = await fetch(`/boards/hexacoreDaily/${targetDate}.json`);
-    if (res.ok) data = await res.json();
-  } catch (_) {}
-
-  if (!data) {
-    const { generateDailyHexacoreBoard } = await import('./hexacoreDailyGenerator.js');
-    data = generateDailyHexacoreBoard({ date: targetDate, includePlacements: true });
-  }
-
-  try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch (_) {}
-  return data;
+  return loadDailyBoard(dateStr || easternDateStr(), HX_HEXACORE_DAILY_BOARD_CACHE_PREFIX, async (targetDate) => {
+    try {
+      const res = await fetch(`/boards/hexacoreDaily/${targetDate}.json`);
+      if (res.ok) return await res.json();
+    } catch (_) {}
+    return null;
+  }, { includePlacements: true });
 }
 
 /** Generates a fresh random board for Daily Unlimited each time it is called.
@@ -1628,6 +1295,29 @@ function hasAnyDailyWordLeft() {
 }
 
 /* ── Grid construction ─────────────────────────────────────────── */
+/**
+ * A new tile for board position (q, r) from a letter result — { letter } or { isDigraph, digraph, points } as given by
+ * randomLetterOrDigraphForPos(). Digraph tiles are registered and styled; everything else is a normal tile.
+ */
+function createBoardTile(q, r, result) {
+  const tile = createTile({
+    hex:        new Hex(q, r),
+    layout:     hxLayout,
+    key:        hxKey(q, r),
+    letter:     result.isDigraph ? result.digraph : result.letter,
+    pointValue: result.isDigraph ? result.points  : (HX_LETTER_POINTS[result.letter] || 1),
+  });
+  if (result.isDigraph) {
+    tile.tileType = 'digraph';
+    tile.point    = result.points;
+    _hxRegisterTile(tile, hxState.digraphTiles);
+    applyTileType(tile);
+  } else {
+    tile.tileType = 'normal';
+  }
+  return tile;
+}
+
 function buildGrid(onReady, boardData = null, campaignSeed = null) {
   const board = document.createElementNS(SVG_NS, 'g');
   board.setAttribute('id', 'board');
@@ -1710,19 +1400,9 @@ function buildGrid(onReady, boardData = null, campaignSeed = null) {
       result = randomLetterOrDigraphForPos(q, r, boardRng);
     }
 
-    const tile = createTile({
-      hex:        new Hex(q, r),
-      layout:     hxLayout,
-      key,
-      letter:     result.isDigraph ? result.digraph : result.letter,
-      pointValue: result.isDigraph ? result.points  : (HX_LETTER_POINTS[result.letter] || 1),
-    });
+    const tile = createBoardTile(q, r, result);
 
     if (result.isDigraph) {
-      tile.tileType = 'digraph';
-      tile.point    = result.points;
-      _hxRegisterTile(tile, hxState.digraphTiles);
-      applyTileType(tile);
       // Post-placement: mark unplaced neighbors with complement hints
       const nKeys = [
         hxKey(q + 1, r),   hxKey(q - 1, r),
@@ -1736,8 +1416,6 @@ function buildGrid(onReady, boardData = null, campaignSeed = null) {
           pendingDigraphComplements.set(nk, [...existing, ...complement]);
         }
       });
-    } else {
-      tile.tileType = 'normal';
     }
 
     hxTileMap.set(key, tile);
@@ -1783,14 +1461,7 @@ function buildGrid(onReady, boardData = null, campaignSeed = null) {
 
     // Set up the pre-opened portal pair (entry = first spec, exit = second)
     if (portalSpecs.length >= 2) {
-      const ep = portalSpecs[0];
-      const xp = portalSpecs[1];
-      hxState.portalOpen           = true;
-      hxState.portalUsed           = false;
-      hxState.portalEntry          = { q: ep.q, r: ep.r, s: -ep.q - ep.r };
-      hxState.portalExit           = { q: xp.q, r: xp.r, s: -xp.q - xp.r };
-      hxState.portalWordsRemaining = 5;
-      applyPortalVisuals();
+      setPortalPair(portalSpecs[0], portalSpecs[1]);
     }
   }
 
@@ -2516,18 +2187,12 @@ function removeHud() {
 
 /* ── Requirements persistence ──────────────────────────────────── */
 function saveHexacoreRequirements() {
-  try {
-    localStorage.setItem(HX_REQ_SAVE_KEY, JSON.stringify([...hxCompletedReqs]));
-  } catch (_) { /* quota / private */ }
+  saveJSON(HX_REQ_SAVE_KEY, [...hxCompletedReqs]);
 }
 
 function loadHexacoreRequirements() {
-  try {
-    const json = localStorage.getItem(HX_REQ_SAVE_KEY);
-    if (!json) return [];
-    const parsed = JSON.parse(json);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (_) { return []; }
+  const parsed = loadJSON(HX_REQ_SAVE_KEY, []);
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 /* ── Auto-check requirements after word submission ─────────────── */
@@ -2631,16 +2296,9 @@ function openChallengesModal() {
   modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
 }
 
-function renderChallengesModal() {
-  const body = document.getElementById('hx-challenges-body');
-  if (!body) return;
-
-  const completed = hxCompletedReqs.size;
-  const total     = HX_LEVEL_REQUIREMENTS.length;
-
-  const progressEl = document.querySelector('#hx-challenges-header .hx-challenges-progress');
-  if (progressEl) progressEl.textContent = `${completed} / ${total} COMPLETE`;
-
+// Fill `container` with one section per challenge tier: a header with its completion count, a progress bar,
+// and the tier's challenges (ticked once completed).
+function renderChallengeSections(container) {
   // Group requirements by tier prefix
   const tierMap = new Map([
     ['spark',   []],
@@ -2655,7 +2313,7 @@ function renderChallengesModal() {
     tierMap.get(tier).push(req);
   }
 
-  body.innerHTML = '';
+  container.innerHTML = '';
 
   for (const [tierKey, reqs] of tierMap) {
     if (reqs.length === 0) continue;
@@ -2688,8 +2346,21 @@ function renderChallengesModal() {
       section.appendChild(item);
     }
 
-    body.appendChild(section);
+    container.appendChild(section);
   }
+}
+
+function renderChallengesModal() {
+  const body = document.getElementById('hx-challenges-body');
+  if (!body) return;
+
+  const completed = hxCompletedReqs.size;
+  const total     = HX_LEVEL_REQUIREMENTS.length;
+
+  const progressEl = document.querySelector('#hx-challenges-header .hx-challenges-progress');
+  if (progressEl) progressEl.textContent = `${completed} / ${total} COMPLETE`;
+
+  renderChallengeSections(body);
 }
 
 /**
@@ -2698,55 +2369,7 @@ function renderChallengesModal() {
  */
 window._hxRenderChallengesInto = function(container) {
   if (!container) return;
-
-  const tierMap = new Map([
-    ['spark',   []],
-    ['blaze',   []],
-    ['inferno', []],
-    ['ascend',  []],
-  ]);
-
-  for (const req of HX_LEVEL_REQUIREMENTS) {
-    const tier = getTierFromId(req.id);
-    if (!tierMap.has(tier)) tierMap.set(tier, []);
-    tierMap.get(tier).push(req);
-  }
-
-  container.innerHTML = '';
-
-  for (const [tierKey, reqs] of tierMap) {
-    if (reqs.length === 0) continue;
-    const cfg       = HX_TIER_CONFIG[tierKey] ?? HX_TIER_CONFIG.spark;
-    const doneCount = reqs.filter(r => hxCompletedReqs.has(r.id)).length;
-    const pct       = Math.round((doneCount / reqs.length) * 100);
-
-    const section = document.createElement('div');
-    section.className = `hx-challenges-section ${cfg.className}`;
-
-    section.innerHTML = `
-      <div class="hx-challenges-tier-header">
-        <span class="hx-challenges-tier-label">${cfg.label}</span>
-        <span class="hx-challenges-section-count">${doneCount}/${reqs.length}</span>
-      </div>
-      <div class="hx-challenges-tier-bar">
-        <div class="hx-challenges-tier-bar-fill" style="width:${pct}%;background:${cfg.color}"></div>
-      </div>
-    `;
-
-    for (const req of reqs) {
-      const isDone = hxCompletedReqs.has(req.id);
-      const item = document.createElement('div');
-      item.className = 'hx-challenge-item' + (isDone ? ' hx-challenge-done' : '');
-      item.innerHTML = `
-        <div class="hx-challenge-row">
-          <span class="hx-challenge-check">${isDone ? '✓' : '☐'}</span>
-          <span class="hx-challenge-desc">${escapeHtml(req.description)}</span>
-        </div>`;
-      section.appendChild(item);
-    }
-
-    container.appendChild(section);
-  }
+  renderChallengeSections(container);
 };
 
 /* ── Word display / selection ──────────────────────────────────── */
@@ -2763,24 +2386,6 @@ function updateWordDisplay() {
   }
   updateWordScorePreview();
 }
-
-/* ── Gem scoring constants ─────────────────────────────────────── */
-const GEM_MULTIPLIERS = {
-  gemEmerald:      2,
-  gemGold:         3,
-  gemSapphire:     4,
-  gemPearl:        5,
-  gemTanzanite:    6,
-  gemRuby:         7,
-  gemDiamond:      8,
-  gemAquamarine:   9,
-  gemTopaz:        10,
-  gemOpal:         11,
-  gemImperialJade: 12,
-  gemAlexandrite:  13,
-};
-// Count bonus = number of unique gem types used (diversity bonus).
-// e.g. 3 Emeralds → 1 unique type → count bonus = 1
 
 /* ── Level requirements checklist ─────────────────────────────── */
 /**
@@ -3039,12 +2644,7 @@ const HX_LEVEL_REQUIREMENTS = [
     description: 'FORM A 7-LETTER WORD THAT CLEARS ALL GEM TILES FROM THE BOARD',
     check(word, tiles, state) {
       if (word.length !== 7) return false;
-      const boardGems = [
-        ...state.gemEmeraldTiles,   ...state.gemGoldTiles,         ...state.gemSapphireTiles,
-        ...state.gemPearlTiles,     ...state.gemTanzaniteTiles,    ...state.gemRubyTiles,
-        ...state.gemDiamondTiles,   ...state.gemAquamarineTiles,   ...state.gemTopazTiles,
-        ...state.gemOpalTiles,      ...state.gemImperialJadeTiles, ...state.gemAlexandriteTiles,
-      ];
+      const boardGems = getBoardGems(state);
       if (boardGems.length === 0) return false;
       const selKeys = new Set(tiles.map(t => hxKey(t.q, t.r)));
       return boardGems.every(g => selKeys.has(hxKey(g.q, g.r)));
@@ -3281,12 +2881,7 @@ const HX_LEVEL_REQUIREMENTS = [
     section: 'CHALLENGES',
     description: 'USE EVERY GEM TILE ON THE BOARD IN A SINGLE WORD',
     check(word, tiles, state) {
-      const boardGems = [
-        ...state.gemEmeraldTiles,   ...state.gemGoldTiles,         ...state.gemSapphireTiles,
-        ...state.gemPearlTiles,     ...state.gemTanzaniteTiles,    ...state.gemRubyTiles,
-        ...state.gemDiamondTiles,   ...state.gemAquamarineTiles,   ...state.gemTopazTiles,
-        ...state.gemOpalTiles,      ...state.gemImperialJadeTiles, ...state.gemAlexandriteTiles,
-      ];
+      const boardGems = getBoardGems(state);
       if (boardGems.length === 0) return false;
       const selKeys = new Set(tiles.map(t => hxKey(t.q, t.r)));
       return boardGems.every(g => selKeys.has(hxKey(g.q, g.r)));
@@ -3403,16 +2998,21 @@ function tileFromElement(el) {
 }
 
 /* ── Rune letter picker modal ──────────────────────────────────── */
-function showRuneLetterPicker(tile) {
+/**
+ * Modal A–Z letter grid shared by the Rune and Amethyst pickers. A click on a letter runs onPick(letter) and then
+ * closes the picker; Escape or a click on the backdrop dismisses it without picking.
+ */
+function openLetterPicker({ title, boxClass = null, onPick }) {
   const overlay = document.createElement('div');
   overlay.id = 'hx-rune-picker';
 
   const box = document.createElement('div');
   box.id = 'hx-rune-picker-box';
+  if (boxClass) box.classList.add(boxClass);
 
-  const title = document.createElement('div');
-  title.id = 'hx-rune-picker-title';
-  title.textContent = '✦ CHOOSE A LETTER';
+  const titleEl = document.createElement('div');
+  titleEl.id = 'hx-rune-picker-title';
+  titleEl.textContent = title;
 
   const grid = document.createElement('div');
   grid.id = 'hx-rune-picker-grid';
@@ -3431,6 +3031,27 @@ function showRuneLetterPicker(tile) {
     const btn = document.createElement('button');
     btn.textContent = letter;
     btn.addEventListener('click', () => {
+      onPick(letter);
+      closeModal();
+    });
+    grid.appendChild(btn);
+  });
+
+  box.appendChild(titleEl);
+  box.appendChild(grid);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+
+  // Clicking the backdrop (outside the box) dismisses without choosing
+  overlay.addEventListener('click', e => {
+    if (e.target === overlay) closeModal();
+  });
+}
+
+function showRuneLetterPicker(tile) {
+  openLetterPicker({
+    title: '✦ CHOOSE A LETTER',
+    onPick(letter) {
       tile.chosenRuneLetter = letter;
       tile.letter           = letter;
       tile.tileType         = 'normal';
@@ -3442,19 +3063,7 @@ function showRuneLetterPicker(tile) {
         tile.element.classList.remove('hx-rune-flip');
       }, { once: true });
       removeFrom(hxState.runeTiles, tile);
-      closeModal();
-    });
-    grid.appendChild(btn);
-  });
-
-  box.appendChild(title);
-  box.appendChild(grid);
-  overlay.appendChild(box);
-  document.body.appendChild(overlay);
-
-  // Clicking the backdrop (outside the box) dismisses without choosing
-  overlay.addEventListener('click', e => {
-    if (e.target === overlay) closeModal();
+    },
   });
 }
 
@@ -3462,113 +3071,49 @@ function showRuneLetterPicker(tile) {
 
 /** Build the SVG hex icon for a power-up button.
  *  Uses inline <defs> so the gradient works outside the main game SVG. */
+// Per power-up icon: gradient vector + stops, border colour, inner-ring alpha and the glyph (with size + colour).
+// Anything unknown draws the lexicon icon.
+const HX_POWERUP_ICONS = {
+  amethyst : { grad: ['1', '1', '0', '0'], stops: [['0%', '#1a0028'], ['50%', '#7e22ce'], ['100%', '#d946ef']],
+              border: '#e879f9', ring: '0.28', glyph: '◈', size: '20', glyphColor: '#f0abfc' },
+  selenite : { grad: ['0', '1', '0', '0'], stops: [['0%', '#030712'], ['35%', '#0c4a6e'], ['70%', '#0ea5e9'], ['100%', '#e0f2fe']],
+              border: '#7dd3fc', ring: '0.38', glyph: '⇌', size: '18', glyphColor: '#e0f2fe' },
+  oracle   : { grad: ['0', '1', '1', '0'], stops: [['0%', '#1e293b'], ['50%', '#64748b'], ['100%', '#f8fafc']],
+              border: '#cbd5e1', ring: '0.38', glyph: '⊙', size: '18', glyphColor: '#f8fafc' },
+  beacon   : { grad: ['0', '1', '1', '0'], stops: [['0%', '#451a03'], ['50%', '#b45309'], ['100%', '#fef08a']],
+              border: '#f59e0b', ring: '0.32', glyph: '◆', size: '18', glyphColor: '#fef08a' },
+  eclipse  : { grad: ['0.5', '1', '0.5', '0'], stops: [['0%', '#020617'], ['60%', '#1c1917'], ['100%', '#4c1d95']],
+              border: '#7c3aed', ring: '0.20', glyph: '☽', size: '20', glyphColor: '#c4b5fd' },
+  lodestone: { grad: ['0', '1', '1', '0'], stops: [['0%', '#18181b'], ['50%', '#52525b'], ['100%', '#e4e4e7']],
+              border: '#a1a1aa', ring: '0.32', glyph: '⬡', size: '18', glyphColor: '#e4e4e7' },
+  lexicon  : { grad: ['0', '0', '1', '1'], stops: [['0%', '#dc2626'], ['33%', '#16a34a'], ['67%', '#2563eb'], ['100%', '#db2777']],
+              border: '#f9fafb', ring: '0.40', glyph: '∞', size: '20', glyphColor: '#ffffff' },
+};
+
 function makePowerUpHexSVG(type) {
   const gradId  = `hx-pu-${type}-grad`;
   const shineId = gradId + '-shine';
   const shineDef = `<linearGradient id="${shineId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.42"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient>`;
 
-  if (type === 'amethyst') {
-    return `<svg viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  const { grad: [x1, y1, x2, y2], stops, border, ring, glyph, size, glyphColor } = HX_POWERUP_ICONS[type] ?? HX_POWERUP_ICONS.lexicon;
+  // stop-color attributes line up in a column (offset="0%"   / "50%"  / "100%" )
+  const stopTags = stops
+    .map(([offset, color]) => `<stop offset="${offset}"${' '.repeat(5 - offset.length)}stop-color="${color}"/>`)
+    .join('\n          ');
+
+  return `<svg viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <defs>
-        <linearGradient id="${gradId}" x1="1" y1="1" x2="0" y2="0">
-          <stop offset="0%"   stop-color="#1a0028"/>
-          <stop offset="50%"  stop-color="#7e22ce"/>
-          <stop offset="100%" stop-color="#d946ef"/>
+        <linearGradient id="${gradId}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">
+          ${stopTags}
         </linearGradient>${shineDef}
       </defs>
-      <polygon points="30,4 52,17 52,43 30,56 8,43 8,17" fill="url(#${gradId})" stroke="#e879f9" stroke-width="2"/>
-      <polygon points="30,7 49,18 49,41 30,53 11,41 11,18" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>
+      <polygon points="30,4 52,17 52,43 30,56 8,43 8,17" fill="url(#${gradId})" stroke="${border}" stroke-width="2"/>
+      <polygon points="30,7 49,18 49,41 30,53 11,41 11,18" fill="none" stroke="rgba(255,255,255,${ring})" stroke-width="1"/>
       <polygon points="30,5 51,17 51,32 9,32 9,17" fill="url(#${shineId})"/>
-      <text x="30" y="37" text-anchor="middle" font-size="20" fill="#f0abfc" font-weight="bold">◈</text>
+      <text x="30" y="37" text-anchor="middle" font-size="${size}" fill="${glyphColor}" font-weight="bold">${glyph}</text>
     </svg>`;
-  } else if (type === 'selenite') {
-    return `<svg viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <linearGradient id="${gradId}" x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0%"   stop-color="#030712"/>
-          <stop offset="35%"  stop-color="#0c4a6e"/>
-          <stop offset="70%"  stop-color="#0ea5e9"/>
-          <stop offset="100%" stop-color="#e0f2fe"/>
-        </linearGradient>${shineDef}
-      </defs>
-      <polygon points="30,4 52,17 52,43 30,56 8,43 8,17" fill="url(#${gradId})" stroke="#7dd3fc" stroke-width="2"/>
-      <polygon points="30,7 49,18 49,41 30,53 11,41 11,18" fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1"/>
-      <polygon points="30,5 51,17 51,32 9,32 9,17" fill="url(#${shineId})"/>
-      <text x="30" y="37" text-anchor="middle" font-size="18" fill="#e0f2fe" font-weight="bold">⇌</text>
-    </svg>`;
-  } else if (type === 'oracle') {
-    return `<svg viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <linearGradient id="${gradId}" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0%"   stop-color="#1e293b"/>
-          <stop offset="50%"  stop-color="#64748b"/>
-          <stop offset="100%" stop-color="#f8fafc"/>
-        </linearGradient>${shineDef}
-      </defs>
-      <polygon points="30,4 52,17 52,43 30,56 8,43 8,17" fill="url(#${gradId})" stroke="#cbd5e1" stroke-width="2"/>
-      <polygon points="30,7 49,18 49,41 30,53 11,41 11,18" fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1"/>
-      <polygon points="30,5 51,17 51,32 9,32 9,17" fill="url(#${shineId})"/>
-      <text x="30" y="37" text-anchor="middle" font-size="18" fill="#f8fafc" font-weight="bold">⊙</text>
-    </svg>`;
-  } else if (type === 'beacon') {
-    return `<svg viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <linearGradient id="${gradId}" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0%"   stop-color="#451a03"/>
-          <stop offset="50%"  stop-color="#b45309"/>
-          <stop offset="100%" stop-color="#fef08a"/>
-        </linearGradient>${shineDef}
-      </defs>
-      <polygon points="30,4 52,17 52,43 30,56 8,43 8,17" fill="url(#${gradId})" stroke="#f59e0b" stroke-width="2"/>
-      <polygon points="30,7 49,18 49,41 30,53 11,41 11,18" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1"/>
-      <polygon points="30,5 51,17 51,32 9,32 9,17" fill="url(#${shineId})"/>
-      <text x="30" y="37" text-anchor="middle" font-size="18" fill="#fef08a" font-weight="bold">◆</text>
-    </svg>`;
-  } else if (type === 'eclipse') {
-    return `<svg viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <linearGradient id="${gradId}" x1="0.5" y1="1" x2="0.5" y2="0">
-          <stop offset="0%"   stop-color="#020617"/>
-          <stop offset="60%"  stop-color="#1c1917"/>
-          <stop offset="100%" stop-color="#4c1d95"/>
-        </linearGradient>${shineDef}
-      </defs>
-      <polygon points="30,4 52,17 52,43 30,56 8,43 8,17" fill="url(#${gradId})" stroke="#7c3aed" stroke-width="2"/>
-      <polygon points="30,7 49,18 49,41 30,53 11,41 11,18" fill="none" stroke="rgba(255,255,255,0.20)" stroke-width="1"/>
-      <polygon points="30,5 51,17 51,32 9,32 9,17" fill="url(#${shineId})"/>
-      <text x="30" y="37" text-anchor="middle" font-size="20" fill="#c4b5fd" font-weight="bold">☽</text>
-    </svg>`;
-  } else if (type === 'lodestone') {
-    return `<svg viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <linearGradient id="${gradId}" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0%"   stop-color="#18181b"/>
-          <stop offset="50%"  stop-color="#52525b"/>
-          <stop offset="100%" stop-color="#e4e4e7"/>
-        </linearGradient>${shineDef}
-      </defs>
-      <polygon points="30,4 52,17 52,43 30,56 8,43 8,17" fill="url(#${gradId})" stroke="#a1a1aa" stroke-width="2"/>
-      <polygon points="30,7 49,18 49,41 30,53 11,41 11,18" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1"/>
-      <polygon points="30,5 51,17 51,32 9,32 9,17" fill="url(#${shineId})"/>
-      <text x="30" y="37" text-anchor="middle" font-size="18" fill="#e4e4e7" font-weight="bold">⬡</text>
-    </svg>`;
-  } else { // lexicon
-    return `<svg viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%"   stop-color="#dc2626"/>
-          <stop offset="33%"  stop-color="#16a34a"/>
-          <stop offset="67%"  stop-color="#2563eb"/>
-          <stop offset="100%" stop-color="#db2777"/>
-        </linearGradient>${shineDef}
-      </defs>
-      <polygon points="30,4 52,17 52,43 30,56 8,43 8,17" fill="url(#${gradId})" stroke="#f9fafb" stroke-width="2"/>
-      <polygon points="30,7 49,18 49,41 30,53 11,41 11,18" fill="none" stroke="rgba(255,255,255,0.40)" stroke-width="1"/>
-      <polygon points="30,5 51,17 51,32 9,32 9,17" fill="url(#${shineId})"/>
-      <text x="30" y="37" text-anchor="middle" font-size="20" fill="#ffffff" font-weight="bold">∞</text>
-    </svg>`;
-  }
 }
+
 
 function _makePowerUpBtn(type, title, ariaLabel, count, activateFn) {
   const btn = document.createElement('button');
@@ -3586,92 +3131,80 @@ function _makePowerUpBtn(type, title, ariaLabel, count, activateFn) {
   return btn;
 }
 
+// Power-up bar buttons, in display order: [type, bar side, tooltip, aria label, activate]
+const HX_POWERUP_BUTTONS = [
+  ['amethyst',  'left',  'Transmute: change any tile\'s letter',             'Amethyst power-up',  () => activateAmethyst()],
+  ['oracle',    'left',  'Oracle: highlight longest word path',              'Oracle power-up',    () => activateOracle()],
+  ['beacon',    'left',  'Beacon: reveal highest-scoring word',              'Beacon power-up',    () => activateBeacon()],
+  ['eclipse',   'left',  'Eclipse: invert letter values for next word',      'Eclipse power-up',   () => activateEclipse()],
+  ['selenite',  'right', 'Phase Swap: swap any two tiles',                   'Selenite power-up',  () => activateSelenite()],
+  ['lodestone', 'right', 'Lodestone: +1 score multiplier for next word',     'Lodestone power-up', () => activateLodestone()],
+  ['lexicon',   'right', 'Lexicon: reveal top 5 words on board (one-time)',  'Lexicon power-up',   () => activateLexicon()],
+];
+
 function updatePowerUpBar() {
-  const barLeft  = document.getElementById('hx-powerup-bar-left');
-  const barRight = document.getElementById('hx-powerup-bar-right');
-  if (!barLeft || !barRight) return;
-  barLeft.innerHTML  = '';
-  barRight.innerHTML = '';
+  const bars = {
+    left:  document.getElementById('hx-powerup-bar-left'),
+    right: document.getElementById('hx-powerup-bar-right'),
+  };
+  if (!bars.left || !bars.right) return;
+  bars.left.innerHTML  = '';
+  bars.right.innerHTML = '';
 
-  if (hxState.amethystCount > 0) {
-    barLeft.appendChild(_makePowerUpBtn('amethyst', 'Transmute: change any tile\'s letter', 'Amethyst power-up', hxState.amethystCount, () => activateAmethyst()));
-  }
-  if (hxState.oracleCount > 0) {
-    barLeft.appendChild(_makePowerUpBtn('oracle', 'Oracle: highlight longest word path', 'Oracle power-up', hxState.oracleCount, () => activateOracle()));
-  }
-  if (hxState.beaconCount > 0) {
-    barLeft.appendChild(_makePowerUpBtn('beacon', 'Beacon: reveal highest-scoring word', 'Beacon power-up', hxState.beaconCount, () => activateBeacon()));
-  }
-  if (hxState.eclipseCount > 0) {
-    barLeft.appendChild(_makePowerUpBtn('eclipse', 'Eclipse: invert letter values for next word', 'Eclipse power-up', hxState.eclipseCount, () => activateEclipse()));
-  }
-
-  if (hxState.seleniteCount > 0) {
-    barRight.appendChild(_makePowerUpBtn('selenite', 'Phase Swap: swap any two tiles', 'Selenite power-up', hxState.seleniteCount, () => activateSelenite()));
-  }
-  if (hxState.lodestoneCount > 0) {
-    barRight.appendChild(_makePowerUpBtn('lodestone', 'Lodestone: +1 score multiplier for next word', 'Lodestone power-up', hxState.lodestoneCount, () => activateLodestone()));
-  }
-  if (hxState.lexiconCount > 0) {
-    barRight.appendChild(_makePowerUpBtn('lexicon', 'Lexicon: reveal top 5 words on board (one-time)', 'Lexicon power-up', hxState.lexiconCount, () => activateLexicon()));
+  for (const [type, side, title, ariaLabel, activate] of HX_POWERUP_BUTTONS) {
+    const count = hxState[`${type}Count`];
+    if (count > 0) bars[side].appendChild(_makePowerUpBtn(type, title, ariaLabel, count, activate));
   }
 }
 
 /* ── Power-up toast notification ──────────────────────────────── */
-function showPowerUpCollectToast(type) {
-  const existing = document.getElementById('hx-powerup-toast');
-  if (existing) existing.remove();
+// Shown when a power-up tile is collected: type → [title, description]
+const HX_POWERUP_COLLECT_TOASTS = {
+  amethyst:  ['✨ AMETHYST COLLECTED',  'Tap to change a tile\'s letter!'],
+  selenite:  ['✨ SELENITE COLLECTED',  'Tap to swap two tiles!'],
+  oracle:    ['⊙ ORACLE COLLECTED',     'Tap to highlight the longest possible word!'],
+  beacon:    ['◆ BEACON COLLECTED',     'Tap to reveal the highest-scoring word!'],
+  eclipse:   ['☽ ECLIPSE COLLECTED',    'Tap to invert letter values for your next word!'],
+  lodestone: ['⬡ LODESTONE COLLECTED',  'Tap to boost your next word\'s multiplier!'],
+  lexicon:   ['∞ LEXICON COLLECTED',    'Tap to reveal the top 5 words on the board!'],
+};
+// Shown when a power-up is used: type → title
+const HX_POWERUP_USED_TOASTS = {
+  amethyst:  '🔮 AMETHYST USED',
+  selenite:  '🌙 SELENITE USED',
+  oracle:    '⊙ ORACLE ACTIVATED',
+  beacon:    '◆ BEACON ACTIVATED',
+  eclipse:   '☽ ECLIPSE ACTIVE — Next word uses inverted values!',
+  lodestone: '⬡ LODESTONE ACTIVE — Next word gets +1 multiplier!',
+  lexicon:   '∞ LEXICON USED',
+};
+
+// Power-up tile types, in the order they are counted / announced
+const HX_POWERUP_TYPES = ['amethyst', 'selenite', 'oracle', 'beacon', 'eclipse', 'lodestone', 'lexicon'];
+
+// Show a power-up toast that removes itself after `ms`, and return it. By default it replaces any toast already on
+// screen; { replace: false } shows it next to the current one (Oracle / Beacon results sit beside the "used" toast).
+function showPowerUpToast(type, html, ms, { replace = true } = {}) {
+  if (replace) document.getElementById('hx-powerup-toast')?.remove();
 
   const toast = document.createElement('div');
   toast.id = 'hx-powerup-toast';
   toast.className = `hx-powerup-toast hx-powerup-toast--${type}`;
-
-  if (type === 'amethyst') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">✨ AMETHYST COLLECTED</span><span class="hx-powerup-toast-desc">Tap to change a tile\'s letter!</span>';
-  } else if (type === 'selenite') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">✨ SELENITE COLLECTED</span><span class="hx-powerup-toast-desc">Tap to swap two tiles!</span>';
-  } else if (type === 'oracle') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">⊙ ORACLE COLLECTED</span><span class="hx-powerup-toast-desc">Tap to highlight the longest possible word!</span>';
-  } else if (type === 'beacon') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">◆ BEACON COLLECTED</span><span class="hx-powerup-toast-desc">Tap to reveal the highest-scoring word!</span>';
-  } else if (type === 'eclipse') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">☽ ECLIPSE COLLECTED</span><span class="hx-powerup-toast-desc">Tap to invert letter values for your next word!</span>';
-  } else if (type === 'lodestone') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">⬡ LODESTONE COLLECTED</span><span class="hx-powerup-toast-desc">Tap to boost your next word\'s multiplier!</span>';
-  } else if (type === 'lexicon') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">∞ LEXICON COLLECTED</span><span class="hx-powerup-toast-desc">Tap to reveal the top 5 words on the board!</span>';
-  }
+  if (html) toast.innerHTML = html;
 
   document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 3000);
+  setTimeout(() => toast.remove(), ms);
+  return toast;
+}
+
+function showPowerUpCollectToast(type) {
+  const [title, desc] = HX_POWERUP_COLLECT_TOASTS[type] ?? [];
+  showPowerUpToast(type, title && `<span class="hx-powerup-toast-title">${title}</span><span class="hx-powerup-toast-desc">${desc}</span>`, 3000);
 }
 
 function showPowerUpUsedToast(type) {
-  const existing = document.getElementById('hx-powerup-toast');
-  if (existing) existing.remove();
-
-  const toast = document.createElement('div');
-  toast.id = 'hx-powerup-toast';
-  toast.className = `hx-powerup-toast hx-powerup-toast--${type}`;
-
-  if (type === 'amethyst') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">🔮 AMETHYST USED</span>';
-  } else if (type === 'selenite') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">🌙 SELENITE USED</span>';
-  } else if (type === 'oracle') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">⊙ ORACLE ACTIVATED</span>';
-  } else if (type === 'beacon') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">◆ BEACON ACTIVATED</span>';
-  } else if (type === 'eclipse') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">☽ ECLIPSE ACTIVE — Next word uses inverted values!</span>';
-  } else if (type === 'lodestone') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">⬡ LODESTONE ACTIVE — Next word gets +1 multiplier!</span>';
-  } else if (type === 'lexicon') {
-    toast.innerHTML = '<span class="hx-powerup-toast-title">∞ LEXICON USED</span>';
-  }
-
-  document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 2000);
+  const title = HX_POWERUP_USED_TOASTS[type];
+  showPowerUpToast(type, title && `<span class="hx-powerup-toast-title">${title}</span>`, 2000);
 }
 
 /* ── Power-up: Amethyst (Transmute) ───────────────────────────── */
@@ -3704,36 +3237,10 @@ function handleAmethystTileTap(tile) {
 }
 
 function showAmethystLetterPicker(tile) {
-  const overlay = document.createElement('div');
-  overlay.id = 'hx-rune-picker';
-
-  const box = document.createElement('div');
-  box.id = 'hx-rune-picker-box';
-  box.classList.add('hx-amethyst-picker');
-
-  const title = document.createElement('div');
-  title.id = 'hx-rune-picker-title';
-  title.textContent = '◈ CHOOSE A NEW LETTER';
-
-  const grid = document.createElement('div');
-  grid.id = 'hx-rune-picker-grid';
-
-  function closeModal() {
-    overlay.remove();
-    document.removeEventListener('keydown', onKeyDown);
-  }
-
-  function onKeyDown(e) {
-    if (e.key === 'Escape') {
-      closeModal();
-    }
-  }
-  document.addEventListener('keydown', onKeyDown);
-
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(letter => {
-    const btn = document.createElement('button');
-    btn.textContent = letter;
-    btn.addEventListener('click', () => {
+  openLetterPicker({
+    title: '◈ CHOOSE A NEW LETTER',
+    boxClass: 'hx-amethyst-picker',
+    onPick(letter) {
       // Apply the new letter to the tile
       tile.letter   = letter;
       tile.tileType = 'normal';
@@ -3745,18 +3252,7 @@ function showAmethystLetterPicker(tile) {
       hxState.amethystCount--;
       updatePowerUpBar();
       showPowerUpUsedToast('amethyst');
-      closeModal();
-    });
-    grid.appendChild(btn);
-  });
-
-  box.appendChild(title);
-  box.appendChild(grid);
-  overlay.appendChild(box);
-  document.body.appendChild(overlay);
-
-  overlay.addEventListener('click', e => {
-    if (e.target === overlay) closeModal();
+    },
   });
 }
 
@@ -3849,22 +3345,13 @@ function activateOracle() {
 
   const result = findLongestWordOnBoard();
   if (!result) {
-    const el = document.createElement('div');
-    el.id = 'hx-powerup-toast';
-    el.className = 'hx-powerup-toast hx-powerup-toast--oracle';
-    el.innerHTML = '<span class="hx-powerup-toast-title">⊙ ORACLE</span><span class="hx-powerup-toast-desc">No long words found on the current board.</span>';
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 3000);
+    showPowerUpToast('oracle', '<span class="hx-powerup-toast-title">⊙ ORACLE</span><span class="hx-powerup-toast-desc">No long words found on the current board.</span>', 3000, { replace: false });
     return;
   }
 
   // Highlight path tiles for 5 seconds
   result.path.forEach(tile => tile.element.classList.add('hx-oracle-highlight'));
-  const label = document.createElement('div');
-  label.id = 'hx-powerup-toast';
-  label.className = 'hx-powerup-toast hx-powerup-toast--oracle';
-  label.innerHTML = `<span class="hx-powerup-toast-title">⊙ ORACLE: "${result.word}"</span><span class="hx-powerup-toast-desc">${result.word.length}-letter word highlighted for 5s</span>`;
-  document.body.appendChild(label);
+  const label = showPowerUpToast('oracle', `<span class="hx-powerup-toast-title">⊙ ORACLE: "${result.word}"</span><span class="hx-powerup-toast-desc">${result.word.length}-letter word highlighted for 5s</span>`, ORACLE_HIGHLIGHT_DURATION_MS, { replace: false });
   setTimeout(() => {
     result.path.forEach(tile => tile.element.classList.remove('hx-oracle-highlight'));
     label.remove();
@@ -3880,21 +3367,11 @@ function activateBeacon() {
 
   const result = findHighestScoringWordOnBoard();
   if (!result) {
-    const el = document.createElement('div');
-    el.id = 'hx-powerup-toast';
-    el.className = 'hx-powerup-toast hx-powerup-toast--beacon';
-    el.innerHTML = '<span class="hx-powerup-toast-title">◆ BEACON</span><span class="hx-powerup-toast-desc">No scoreable words found on the current board.</span>';
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 3000);
+    showPowerUpToast('beacon', '<span class="hx-powerup-toast-title">◆ BEACON</span><span class="hx-powerup-toast-desc">No scoreable words found on the current board.</span>', 3000, { replace: false });
     return;
   }
 
-  const el = document.createElement('div');
-  el.id = 'hx-powerup-toast';
-  el.className = 'hx-powerup-toast hx-powerup-toast--beacon';
-  el.innerHTML = `<span class="hx-powerup-toast-title">◆ BEACON: "${result.word}"</span><span class="hx-powerup-toast-desc">Best word: +${result.score.toLocaleString()} pts</span>`;
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), BEACON_TOAST_DURATION_MS);
+  showPowerUpToast('beacon', `<span class="hx-powerup-toast-title">◆ BEACON: "${result.word}"</span><span class="hx-powerup-toast-desc">Best word: +${result.score.toLocaleString()} pts</span>`, BEACON_TOAST_DURATION_MS, { replace: false });
 }
 
 /* ── Achievement-based tile: Eclipse (Invert Letter Values) ────── */
@@ -4632,47 +4109,11 @@ async function submitHexacoreWord() {
   const powerUpMinWordLength = hxIsDailyMode() ? 3 : 5;
   const pendingPowerUpToasts = [];
   if (assembledLength >= powerUpMinWordLength) {
-    const hasAmethystTile  = consumed.some(t => t.tileType === 'amethyst');
-    const hasSelenieTile   = consumed.some(t => t.tileType === 'selenite');
-    const hasOracleTile    = consumed.some(t => t.tileType === 'oracle');
-    const hasBeaconTile    = consumed.some(t => t.tileType === 'beacon');
-    const hasEclipseTile   = consumed.some(t => t.tileType === 'eclipse');
-    const hasLodestoneTile = consumed.some(t => t.tileType === 'lodestone');
-    const hasLexiconTile   = consumed.some(t => t.tileType === 'lexicon');
-    if (hasAmethystTile) {
-      hxState.amethystCount++;
+    for (const type of HX_POWERUP_TYPES) {
+      if (!consumed.some(t => t.tileType === type)) continue;
+      hxState[`${type}Count`]++;
       updatePowerUpBar();
-      pendingPowerUpToasts.push('amethyst');
-    }
-    if (hasSelenieTile) {
-      hxState.seleniteCount++;
-      updatePowerUpBar();
-      pendingPowerUpToasts.push('selenite');
-    }
-    if (hasOracleTile) {
-      hxState.oracleCount++;
-      updatePowerUpBar();
-      pendingPowerUpToasts.push('oracle');
-    }
-    if (hasBeaconTile) {
-      hxState.beaconCount++;
-      updatePowerUpBar();
-      pendingPowerUpToasts.push('beacon');
-    }
-    if (hasEclipseTile) {
-      hxState.eclipseCount++;
-      updatePowerUpBar();
-      pendingPowerUpToasts.push('eclipse');
-    }
-    if (hasLodestoneTile) {
-      hxState.lodestoneCount++;
-      updatePowerUpBar();
-      pendingPowerUpToasts.push('lodestone');
-    }
-    if (hasLexiconTile) {
-      hxState.lexiconCount++;
-      updatePowerUpBar();
-      pendingPowerUpToasts.push('lexicon');
+      pendingPowerUpToasts.push(type);
     }
   }
   const pendingAchievementSpawns = checkAchievementRewards(word, consumed, wordScore, portalUsedInWord);
@@ -4782,12 +4223,7 @@ async function consumeAndRefill(tilesToRemove) {
 
   if (hxIsDailyMode()) {
     // Capture portal tile references before gravity so we can detect if either tile fell.
-    const preGravityEntryTile = hxState.portalOpen && hxState.portalEntry
-      ? hxTileMap.get(hxKey(hxState.portalEntry.q, hxState.portalEntry.r))
-      : null;
-    const preGravityExitTile = hxState.portalOpen && hxState.portalExit
-      ? hxTileMap.get(hxKey(hxState.portalExit.q, hxState.portalExit.r))
-      : null;
+    const [preGravityEntryTile, preGravityExitTile] = capturePortalTiles();
 
     await applyGravity();
 
@@ -4801,12 +4237,7 @@ async function consumeAndRefill(tilesToRemove) {
   }
 
   // 2. Capture portal tile references before gravity so we can detect movement
-  const preGravityEntryTile = hxState.portalOpen && hxState.portalEntry
-    ? hxTileMap.get(hxKey(hxState.portalEntry.q, hxState.portalEntry.r))
-    : null;
-  const preGravityExitTile = hxState.portalOpen && hxState.portalExit
-    ? hxTileMap.get(hxKey(hxState.portalExit.q, hxState.portalExit.r))
-    : null;
+  const [preGravityEntryTile, preGravityExitTile] = capturePortalTiles();
 
   // 3. Gravity
   await applyGravity();
@@ -4823,12 +4254,7 @@ async function consumeAndRefill(tilesToRemove) {
   if (hxState.gameOver) return;
 
   // Capture portal tile references again before the second gravity pass.
-  const preSecondGravityEntryTile = hxState.portalOpen && hxState.portalEntry
-    ? hxTileMap.get(hxKey(hxState.portalEntry.q, hxState.portalEntry.r))
-    : null;
-  const preSecondGravityExitTile = hxState.portalOpen && hxState.portalExit
-    ? hxTileMap.get(hxKey(hxState.portalExit.q, hxState.portalExit.r))
-    : null;
+  const [preSecondGravityEntryTile, preSecondGravityExitTile] = capturePortalTiles();
 
   // 4b. Gravity after ember advancement: tiles above vacated ember slots
   //     should cascade down naturally before the refill runs.
@@ -4976,21 +4402,7 @@ async function refillGrid() {
       if (hxTileMap.has(hxKey(q, r))) continue;
 
       const result = randomLetterOrDigraphForPos(q, r);
-      const tile   = createTile({
-        hex:        new Hex(q, r),
-        layout:     hxLayout,
-        key:        hxKey(q, r),
-        letter:     result.isDigraph ? result.digraph : result.letter,
-        pointValue: result.isDigraph ? result.points : (HX_LETTER_POINTS[result.letter] || 1),
-      });
-      if (result.isDigraph) {
-        tile.tileType = 'digraph';
-        tile.point    = result.points;
-        _hxRegisterTile(tile, hxState.digraphTiles);
-        applyTileType(tile);
-      } else {
-        tile.tileType = 'normal';
-      }
+      const tile   = createBoardTile(q, r, result);
       tile.s        = -q - r;
 
       hxState.tiles.push(tile);
@@ -5042,38 +4454,6 @@ function getRandomNormalTiles(count) {
   return result;
 }
 
-/** The gem-type → state-array mapping. */
-const GEM_STATE_KEY = {
-  gemEmerald:      'gemEmeraldTiles',
-  gemGold:         'gemGoldTiles',
-  gemSapphire:     'gemSapphireTiles',
-  gemPearl:        'gemPearlTiles',
-  gemTanzanite:    'gemTanzaniteTiles',
-  gemRuby:         'gemRubyTiles',
-  gemDiamond:      'gemDiamondTiles',
-  gemAquamarine:   'gemAquamarineTiles',
-  gemTopaz:        'gemTopazTiles',
-  gemOpal:         'gemOpalTiles',
-  gemImperialJade: 'gemImperialJadeTiles',
-  gemAlexandrite:  'gemAlexandriteTiles',
-};
-
-/** The gem-type → spawn CSS class mapping. */
-const GEM_SPAWN_CLASS = {
-  gemEmerald:      'hx-gem-emerald-spawn',
-  gemGold:         'hx-gem-gold-spawn',
-  gemSapphire:     'hx-gem-sapphire-spawn',
-  gemPearl:        'hx-gem-pearl-spawn',
-  gemTanzanite:    'hx-gem-tanzanite-spawn',
-  gemRuby:         'hx-gem-ruby-spawn',
-  gemDiamond:      'hx-gem-diamond-spawn',
-  gemAquamarine:   'hx-gem-aquamarine-spawn',
-  gemTopaz:        'hx-gem-topaz-spawn',
-  gemOpal:         'hx-gem-opal-spawn',
-  gemImperialJade: 'hx-gem-imperialjade-spawn',
-  gemAlexandrite:  'hx-gem-alexandrite-spawn',
-};
-
 /**
  * Transforms an existing normal tile in-place into the given gem type.
  * Updates state, applies styling, and plays the spawn animation.
@@ -5082,9 +4462,9 @@ function transformTileToGem(tile, gemType) {
   if (!tile || (tile.tileType !== 'normal' && tile.tileType !== 'digraph')) return;
   if (tile.tileType === 'digraph') _hxClearTileType(tile);
   tile.tileType = gemType;
-  _hxRegisterTile(tile, hxState[GEM_STATE_KEY[gemType]]);
+  _hxRegisterTile(tile, hxTilesOfType(gemType));
   applyTileType(tile);
-  const spawnClass = GEM_SPAWN_CLASS[gemType];
+  const spawnClass = `${hxGemClass(gemType)}-spawn`;
   tile.element.classList.add(spawnClass);
   tile.element.addEventListener('animationend', () => {
     tile.element.classList.remove(spawnClass);
@@ -5186,34 +4566,13 @@ function convertTile(target, type) {
   if (target.tileType && target.tileType !== 'normal' && target.tileType !== 'digraph') _hxClearTileType(target);
 
   target.tileType = type;
-  if (type === 'ember') _hxRegisterTile(target, hxState.emberTiles);
-  else if (type === 'prism') _hxRegisterTile(target, hxState.prismTiles);
-  else if (type === 'rune')  _hxRegisterTile(target, hxState.runeTiles);
-  else if (type === 'amethyst') _hxRegisterTile(target, hxState.amethystTiles);
-  else if (type === 'selenite') _hxRegisterTile(target, hxState.seleniteTiles);
-  else if (type === 'oracle')   _hxRegisterTile(target, hxState.oracleTiles);
-  else if (type === 'beacon')   _hxRegisterTile(target, hxState.beaconTiles);
-  else if (type === 'eclipse')  _hxRegisterTile(target, hxState.eclipseTiles);
-  else if (type === 'lodestone') _hxRegisterTile(target, hxState.lodestoneTiles);
-  else if (type === 'lexicon')  _hxRegisterTile(target, hxState.lexiconTiles);
-  else if (type === 'gemEmerald') _hxRegisterTile(target, hxState.gemEmeraldTiles);
-  else if (type === 'gemGold') _hxRegisterTile(target, hxState.gemGoldTiles);
-  else if (type === 'gemSapphire') _hxRegisterTile(target, hxState.gemSapphireTiles);
-  else if (type === 'gemPearl') _hxRegisterTile(target, hxState.gemPearlTiles);
-  else if (type === 'gemTanzanite') _hxRegisterTile(target, hxState.gemTanzaniteTiles);
-  else if (type === 'gemRuby') _hxRegisterTile(target, hxState.gemRubyTiles);
-  else if (type === 'gemDiamond') _hxRegisterTile(target, hxState.gemDiamondTiles);
-  else if (type === 'gemAquamarine') _hxRegisterTile(target, hxState.gemAquamarineTiles);
-  else if (type === 'gemTopaz') _hxRegisterTile(target, hxState.gemTopazTiles);
-  else if (type === 'gemOpal') _hxRegisterTile(target, hxState.gemOpalTiles);
-  else if (type === 'gemImperialJade') _hxRegisterTile(target, hxState.gemImperialJadeTiles);
-  else if (type === 'gemAlexandrite') _hxRegisterTile(target, hxState.gemAlexandriteTiles);
-  else if (type === 'digraph') {
+  if (type === 'digraph') {
     const { digraph, points } = randomDigraph();
     target.letter = digraph;
     target.point  = points;
-    _hxRegisterTile(target, hxState.digraphTiles);
   }
+  const typeArray = hxTilesOfType(type);
+  if (typeArray) _hxRegisterTile(target, typeArray);
 
   applyTileType(target);
 
@@ -5540,25 +4899,13 @@ function showAlert(msg) {
 function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 function loadHexacoreTutorialState() {
-  try {
-    const json = localStorage.getItem(HX_TUTORIAL_SAVE_KEY);
-    if (!json) return [];
-    const parsed = JSON.parse(json);
-    if (Array.isArray(parsed)) return parsed;
-    return Array.isArray(parsed.introduced) ? parsed.introduced : [];
-  } catch (_) {
-    return [];
-  }
+  const parsed = loadJSON(HX_TUTORIAL_SAVE_KEY, []);
+  if (Array.isArray(parsed)) return parsed;
+  return Array.isArray(parsed?.introduced) ? parsed.introduced : [];
 }
 
 function saveHexacoreTutorialState() {
-  try {
-    localStorage.setItem(HX_TUTORIAL_SAVE_KEY, JSON.stringify({
-      introduced: [...hxIntroducedTileTypes],
-    }));
-  } catch (_) {
-    /* ignore storage errors */
-  }
+  saveJSON(HX_TUTORIAL_SAVE_KEY, { introduced: [...hxIntroducedTileTypes] });
 }
 
 function getTileTypeDisplayName(tileType) {
@@ -5671,16 +5018,12 @@ function saveHexacoreProgress() {
     achievements:        { ...hxState.achievements },
   };
 
-  try { localStorage.setItem(HX_SAVE_KEY, JSON.stringify(save)); } catch (_) { /* quota / private */ }
+  saveJSON(HX_SAVE_KEY, save);
 }
 
 function loadHexacoreProgress() {
   if (hxIsDailyMode()) return null;
-  try {
-    const json = localStorage.getItem(HX_SAVE_KEY);
-    if (!json) return null;
-    return JSON.parse(json);
-  } catch (_) { return null; }
+  return loadJSON(HX_SAVE_KEY);
 }
 
 function clearHexacoreSave() {
@@ -5705,72 +5048,7 @@ export function startHexacore(mode) {
   initQuests();
 
   // Reset state
-  Object.assign(hxState, {
-    score:           0,
-    level:           1,
-    words:           [],
-    tiles:           [],
-    emberTiles:      [],
-    prismTiles:      [],
-    runeTiles:       [],
-    digraphTiles:    [],
-    gemEmeraldTiles:   [],
-    gemGoldTiles:      [],
-    gemSapphireTiles:  [],
-    gemPearlTiles:     [],
-    gemTanzaniteTiles: [],
-    gemRubyTiles:      [],
-    gemDiamondTiles:      [],
-    gemAquamarineTiles:   [],
-    gemTopazTiles:        [],
-    gemOpalTiles:         [],
-    gemImperialJadeTiles: [],
-    gemAlexandriteTiles:  [],
-    amethystTiles:   [],
-    seleniteTiles:   [],
-    oracleTiles:     [],
-    beaconTiles:     [],
-    eclipseTiles:    [],
-    lodestoneTiles:  [],
-    lexiconTiles:    [],
-    amethystCount:   0,
-    seleniteCount:   0,
-    oracleCount:     0,
-    beaconCount:     0,
-    eclipseCount:    0,
-    lodestoneCount:  0,
-    lexiconCount:    0,
-    eclipseActive:   false,
-    lodestoneActive: false,
-    achievements: {
-      portalWordsUsed:    0,
-      oracleAwarded:      false,
-      beaconAwarded:      false,
-      eclipseAwarded:     false,
-      lodestoneAwarded:   false,
-      lexiconAwarded:     false,
-    },
-    gameOver:        false,
-    active:          false, // set to true after intro animation completes
-    // Portal system reset
-    wordsSubmitted: 0,
-    portalOpen:     false,
-    portalUsed:     false,
-    portalEntry:    null,
-    portalExit:     null,
-    portalWordsRemaining: 0,
-    dailyBoardDate: null,
-    dailyMetadata: null,
-    dailySpecialTiles: null,
-    dailyStartMs: 0,
-    dailySubmitted: false,
-    dailyFinalScore: 0,
-    dailyPenalty: 0,
-    dailyTilesUsed: 0,
-    hintsUsed: 0,
-    discoveredOptimalWordIndices: [],
-    dailyHintState: {},
-  });
+  Object.assign(hxState, makeFreshHxState(), { level: 1 });
   hxSelected           = [];
   hxPointerDown        = false;
   hxWordCount          = 0;
@@ -5808,8 +5086,8 @@ export function startHexacore(mode) {
     let campaignSeed = null;
     if (hxGameMode === 'daily') {
       try {
-        boardData = await loadDailyChallengeBoard(hxEasternDateStr());
-        hxState.dailyBoardDate = boardData?.date || hxEasternDateStr();
+        boardData = await loadDailyChallengeBoard(easternDateStr());
+        hxState.dailyBoardDate = boardData?.date || easternDateStr();
         hxState.dailyMetadata = boardData?.metadata || null;
         hxState.dailySpecialTiles = boardData?.specialTiles || null;
       } catch (err) {
@@ -5818,8 +5096,8 @@ export function startHexacore(mode) {
       hxState.dailyStartMs = Date.now();
     } else if (hxGameMode === 'hexacoreDaily') {
       try {
-        boardData = await loadHexacoreDailyChallengeBoard(hxEasternDateStr());
-        hxState.dailyBoardDate = boardData?.date || hxEasternDateStr();
+        boardData = await loadHexacoreDailyChallengeBoard(easternDateStr());
+        hxState.dailyBoardDate = boardData?.date || easternDateStr();
         hxState.dailyMetadata = boardData?.metadata || null;
         hxState.dailySpecialTiles = boardData?.specialTiles || null;
       } catch (err) {
@@ -5829,7 +5107,7 @@ export function startHexacore(mode) {
     } else if (hxGameMode === 'hexacoreDailyUnlimited') {
       try {
         boardData = await loadHexacoreUnlimitedBoard();
-        hxState.dailyBoardDate = boardData?.date || hxEasternDateStr();
+        hxState.dailyBoardDate = boardData?.date || easternDateStr();
         hxState.dailyMetadata = boardData?.metadata || null;
         hxState.dailySpecialTiles = boardData?.specialTiles || null;
       } catch (err) {
@@ -5857,46 +5135,19 @@ export function startHexacore(mode) {
       hxWordCount            = save.wordCount      ?? 0;
 
       // Rebuild tile board from saved tile list
-      // Map of tileType → corresponding hxState array (covers all special tile types)
-      const tileTypeArrays = {
-        ember:        hxState.emberTiles,
-        prism:        hxState.prismTiles,
-        rune:         hxState.runeTiles,
-        digraph:      hxState.digraphTiles,
-        gemEmerald:   hxState.gemEmeraldTiles,
-        gemGold:      hxState.gemGoldTiles,
-        gemSapphire:  hxState.gemSapphireTiles,
-        gemPearl:     hxState.gemPearlTiles,
-        gemTanzanite: hxState.gemTanzaniteTiles,
-        gemRuby:         hxState.gemRubyTiles,
-        gemDiamond:      hxState.gemDiamondTiles,
-        gemAquamarine:   hxState.gemAquamarineTiles,
-        gemTopaz:        hxState.gemTopazTiles,
-        gemOpal:         hxState.gemOpalTiles,
-        gemImperialJade: hxState.gemImperialJadeTiles,
-        gemAlexandrite:  hxState.gemAlexandriteTiles,
-        amethyst:     hxState.amethystTiles,
-        selenite:     hxState.seleniteTiles,
-        oracle:       hxState.oracleTiles,
-        beacon:       hxState.beaconTiles,
-        eclipse:      hxState.eclipseTiles,
-        lodestone:    hxState.lodestoneTiles,
-        lexicon:      hxState.lexiconTiles,
-      };
-
       (save.tiles ?? []).forEach(saved => {
         const tile = hxTileMap.get(hxKey(saved.q, saved.r));
         if (!tile) return;
 
         // Remove from all type arrays before re-assigning
-        Object.values(tileTypeArrays).forEach(arr => removeFrom(arr, tile));
+        HX_TILE_TYPES.forEach(type => removeFrom(hxTilesOfType(type), tile));
 
         tile.letter   = saved.letter;
         tile.point    = saved.point;
         tile.tileType = saved.tileType;
 
         // Add to the appropriate type array AND register in the O(1) registry
-        const typeArr = tileTypeArrays[saved.tileType];
+        const typeArr = hxTilesOfType(saved.tileType);
         if (typeArr) _hxRegisterTile(tile, typeArr);
 
         // Sync SVG letter/point text for all tile types

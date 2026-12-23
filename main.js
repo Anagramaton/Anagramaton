@@ -1,11 +1,11 @@
 import { initializeGrid } from './initGrid.js';
-import { submitCurrentWord, resetSelectionState, recomputeAllWordScores } from './scoreLogic.js';
+import { submitCurrentWord, resetSelectionState, recomputeAllWordScores, wordMultiplier } from './scoreLogic.js';
 import { updateScoreDisplay, addWordToList, showWordScorePreview, hideWordScorePreview } from './uiRenderer.js';
 import { gameState } from './gameState.js';
 import { placedWords } from './gridLogic.js';
 import { initPhrasePanelEvents, revealPhrase, computePhraseBonus } from './phrasePanel.js';
 import { initMergedListPanel } from './mergedListPanel.js';
-import { reuseMultipliers, letterPoints, lengthMultipliers, anagramMultiplier } from './constants.js';
+import { letterPoints } from './constants.js';
 import { buildBoardEntries, buildPool, solveExactNonBlocking } from './scoringAndSolver.js';
 import { isValidWord } from './gameLogic.js';
 import { unlockAudioContext, preloadBuffers, playSound } from './audioEngine.js';
@@ -143,6 +143,16 @@ let totalScore = 0;
 
 const submittedWords = new Set();
 gameState.words = gameState.words || [];
+
+// Zero the running totals and empty the word list (start of the page / of a new game)
+function resetRoundState() {
+  baseTotal  = 0;
+  bonusTotal = 0;
+  totalScore = 0;
+  submittedWords.clear();
+  gameState.words      = [];
+  gameState.listLocked = false;
+}
 
 // ── Phrase pair helpers ────────────────────────────────────
 
@@ -305,11 +315,7 @@ function updateCurrentWordDisplay() {
       const letter = String(tile.letter || '').toUpperCase();
       base += letterPoints[letter] || 1;
     }
-    const len = selectedTiles.length;
-    const lenKey = Math.min(len, 10);
-    const mult = (len >= 5 && lengthMultipliers[lenKey]) ? lengthMultipliers[lenKey] : 1;
-    const anagramBonus = (letters.length > 1 && letters === letters.split('').reverse().join('')) ? anagramMultiplier : 1;
-    showWordScorePreview(base * mult * anagramBonus);
+    showWordScorePreview(base * wordMultiplier(letters));
   } else {
     hideWordScorePreview();
   }
@@ -599,13 +605,21 @@ window.addEventListener('grid:ready', () => {
   }
 
   // --- Reset initial state ---
-  baseTotal  = 0;
-  bonusTotal = 0;
-  totalScore = 0;
-  submittedWords.clear();
-  gameState.words      = [];
-  gameState.listLocked = false;
+  resetRoundState();
   updateScoreDisplay(0);
+
+  // Panel elements + the body classes that mirror which side panel is open
+  const leftPanelEl  = document.getElementById('left-panel');
+  const rightPanelEl = document.getElementById('right-panel');
+  const backdrop     = document.getElementById('backdrop');
+
+  const syncOpenState = () => {
+    const leftOpen  = leftPanelEl?.classList.contains('open');
+    const rightOpen = rightPanelEl?.classList.contains('open');
+    document.body.classList.toggle('left-open',  !!leftOpen);
+    document.body.classList.toggle('right-open', !!rightOpen);
+    document.body.classList.toggle('panel-open', !!(leftOpen || rightOpen));
+  };
 
   await initializeGrid();
 
@@ -633,12 +647,7 @@ window.addEventListener('grid:ready', () => {
     syncSubmitListButton();
 
 document.getElementById('new-game')?.addEventListener('click', async () => {
-  baseTotal  = 0;
-  bonusTotal = 0;
-  totalScore = 0;
-  submittedWords.clear();
-  gameState.words           = [];
-  gameState.listLocked      = false;
+  resetRoundState();
   gameState.phrasesFound    = { phrase1: false, phrase2: false };
   gameState.boardTop10      = [];    
   gameState.boardTop10Total = 0;     
@@ -647,15 +656,6 @@ document.getElementById('new-game')?.addEventListener('click', async () => {
   gameState.playerTop10Total = 0; 
       updateScoreDisplay(0);
 
-      const leftPanelEl  = document.getElementById('left-panel');
-      const rightPanelEl = document.getElementById('right-panel');
-      const syncOpenState = () => {
-        const leftOpen  = leftPanelEl?.classList.contains('open');
-        const rightOpen = rightPanelEl?.classList.contains('open');
-        document.body.classList.toggle('left-open',  !!leftOpen);
-        document.body.classList.toggle('right-open', !!rightOpen);
-        document.body.classList.toggle('panel-open', !!(leftOpen || rightOpen));
-      };
       leftPanelEl?.classList.remove('open');
       rightPanelEl?.classList.remove('open');
       syncOpenState();
@@ -709,18 +709,6 @@ document.getElementById('new-game')?.addEventListener('click', async () => {
   // ====================================================
   // PANEL + BACKDROP HANDLING
   // ====================================================
-  const leftPanelEl  = document.getElementById('left-panel');
-  const rightPanelEl = document.getElementById('right-panel');
-  const backdrop     = document.getElementById('backdrop');
-
-  const syncOpenState = () => {
-    const leftOpen  = leftPanelEl?.classList.contains('open');
-    const rightOpen = rightPanelEl?.classList.contains('open');
-    document.body.classList.toggle('left-open',  !!leftOpen);
-    document.body.classList.toggle('right-open', !!rightOpen);
-    document.body.classList.toggle('panel-open', !!(leftOpen || rightOpen));
-  };
-
   document.getElementById('toggle-left')?.addEventListener('click', () => {
     leftPanelEl?.classList.toggle('open');
     rightPanelEl?.classList.remove('open');

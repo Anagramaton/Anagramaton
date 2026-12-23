@@ -1,4 +1,6 @@
 import { recomputeAllWordScores } from './scoreLogic.js';
+import { gameState } from './gameState.js';
+import { letterPoints, reuseMultipliers } from './constants.js';
 
 // ============================================================================
 // SECTION 1: Board Entry Construction (unchanged)
@@ -105,9 +107,6 @@ export async function solveExactNonBlocking({
   earlyAcceptRatio = 1.0,
 }) {
   // Precompute per-word data used for bounds and ordering
-  const letterPoints = getLetterPoints(); // pulled from constants indirectly; re-map for speed
-  const reuseMult = { 1: 1, 2: 2, 3: 4 }; // 3+ => 4
-
   // Build fast per-word tile fingerprints
   const WORD = POOL.map((x) => {
     const tiles = x.tiles || [];
@@ -140,19 +139,6 @@ export async function solveExactNonBlocking({
       if (b.solo !== a.solo) return b.solo - a.solo;
       return b.density - a.density;
     });
-
-  // Fast letterPoints map builder
-  function getLetterPoints() {
-    // inline cache to avoid importing constants here (we rely on recomputeAllWordScores for exact totals).
-    const lp = {
-      A: 1, B: 3, C: 3, D: 2, E: 1,
-      F: 4, G: 2, H: 4, I: 1, J: 8,
-      K: 5, L: 1, M: 3, N: 1, O: 1,
-      P: 3, Q: 10, R: 1, S: 1, T: 1,
-      U: 1, V: 4, W: 4, X: 8, Y: 4, Z: 10,
-    };
-    return lp;
-  }
 
   // Per-branch optimistic bound leveraging current tile reuse counts:
   // For remaining picks, we assume:
@@ -189,7 +175,7 @@ export async function solveExactNonBlocking({
           // If uses==0 => this word adds first use => ×1
           // uses==1 => adding second use => ×2
           // uses>=2 => adding third+ => ×4
-          const mult = uses >= 2 ? reuseMult[3] : reuseMult[uses + 1];
+          const mult = uses >= 2 ? reuseMultipliers[3] : reuseMultipliers[uses + 1];
           reuseBoosted += face * mult;
         }
 
@@ -342,4 +328,60 @@ export async function solveExactNonBlocking({
   }
 
   return { best10, finalTotal, explored, timedOut: timedOut && !completedSearch };
+}
+
+// ============================================================================
+// SECTION 5: Background solve for the live board
+// ----------------------------------------------------------------------------
+// Runs the exact solver once the board has rendered (so it never blocks first paint) and publishes the
+// Board Top 10 on gameState. gameState._resolveBoardSolver is ALWAYS called so a pending handleSubmitList
+// can never be blocked. { verbose: true } adds the progress / top-10 console diagnostics.
+// ============================================================================
+
+export function runSolverInBackground(boardEntries, POOL, { verbose = false } = {}) {
+  requestAnimationFrame(() => {
+    setTimeout(async () => {
+      try {
+        const { best10, finalTotal } = await solveExactNonBlocking({
+          POOL,
+          boardEntries,
+          TARGET: 10,
+          timeBudgetMs: 2500,
+          sliceMs: 16,
+          hardNodeCap: 600_000,
+          earlyAcceptRatio: 1.01,
+          onProgress: verbose
+            ? ({ explored, bestTotal, depth }) => {
+                if (explored % 5000 === 0) {
+                  console.log(`[solver-progress] explored=${explored} depth=${depth} best=${bestTotal}`);
+                }
+              }
+            : undefined,
+        });
+        if (!best10?.length) {
+          if (verbose) console.warn('Exact solver returned no result; consider falling back to beam.');
+          return;
+        }
+        gameState.boardTop10 = best10;
+        gameState.boardTop10Total = Number(finalTotal) || 0;
+        gameState.boardTop10Paths = best10.map(x => {
+          const be = boardEntries.find(b => b.word === x.word);
+          return be ? be.tiles.map(t => t.key) : [];
+        });
+
+        if (verbose) {
+          const checkSum = best10.reduce((sum, x) => sum + x.score, 0);
+          console.log('🏆 Board Top 10 (set-aware, EXACT - non-blocking):');
+          best10.forEach((x, i) => console.log(`${i + 1}. ${x.word.toUpperCase()} — ${Math.round(x.score)} pts`));
+          console.log('🏅 Board Highest Score:', Math.round(finalTotal));
+          console.log('🔎 per-word sum:', Math.round(checkSum), '== highest?', Math.round(checkSum) === Math.round(finalTotal));
+        }
+      } catch (e) {
+        console.error('Exact solver error:', e);
+      } finally {
+        // Always resolve so handleSubmitList is never permanently blocked
+        gameState._resolveBoardSolver?.();
+      }
+    }, 0);
+  });
 }

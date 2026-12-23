@@ -1,5 +1,7 @@
 // hexacoreBadges.js — Hexacore badge + title system
 
+import { loadJSON, saveJSON } from './utils.js';
+
 const HX_BADGES_KEY = 'hexacore_badges_v1';
 const HX_SELECTED_TITLE_KEY = 'hexacore_selected_title';
 
@@ -16,17 +18,11 @@ function defaults() {
 }
 
 function loadState() {
-  try {
-    const raw = localStorage.getItem(HX_BADGES_KEY);
-    if (!raw) return defaults();
-    return { ...defaults(), ...JSON.parse(raw) };
-  } catch (_) {
-    return defaults();
-  }
+  return { ...defaults(), ...loadJSON(HX_BADGES_KEY) };
 }
 
 function saveState(state) {
-  try { localStorage.setItem(HX_BADGES_KEY, JSON.stringify(state)); } catch (_) {}
+  saveJSON(HX_BADGES_KEY, state);
 }
 
 function unlockBadge(id) {

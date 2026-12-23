@@ -36,4 +36,9 @@ function isValidCoord(q, r, radius) {
   );
 }
 
-export { ADJ_DIRS, hexKey, getAllCoords, isValidCoord, };
+// Distance from the board centre in hex steps (axial coords) — equals (|q| + |r| + |q+r|) / 2.
+function hexDistance(q, r) {
+  return Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+}
+
+export { ADJ_DIRS, hexKey, getAllCoords, isValidCoord, hexDistance, };

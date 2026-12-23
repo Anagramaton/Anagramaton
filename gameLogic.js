@@ -12,7 +12,8 @@ import wordList_14 from './wordList_14.js';
 import wordList_15 from './wordList_15.js';
 import wordList_16plus from './wordList_16plus.js';
 
-const wordList = [...wordList_4, ...wordList_5, ...wordList_6, ...wordList_7,
+// The one place the 13 length-bucketed lists are joined — import `wordList` from here instead of re-importing them.
+export const wordList = [...wordList_4, ...wordList_5, ...wordList_6, ...wordList_7,
   ...wordList_8, ...wordList_9, ...wordList_10, ...wordList_11, ...wordList_12,
   ...wordList_13, ...wordList_14, ...wordList_15, ...wordList_16plus];
 

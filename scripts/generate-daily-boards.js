@@ -2,25 +2,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { generateDailyHexacoreBoard, validateDailyBoard } from '../hexacoreDailyGenerator.js';
-
-function parseArgs(argv) {
-  const out = { startDate: null, days: 30, force: false, summaryFile: null };
-  for (const arg of argv.slice(2)) {
-    if (arg.startsWith('--start-date=')) out.startDate = arg.split('=')[1];
-    if (arg.startsWith('--days=')) out.days = Number(arg.split('=')[1]);
-    if (arg === '--force' || arg === '--force=true') out.force = true;
-    if (arg.startsWith('--force=')) out.force = arg.split('=')[1] === 'true';
-    if (arg.startsWith('--summary-file=')) out.summaryFile = arg.split('=')[1];
-  }
-  return out;
-}
-
-function toIsoDateUTC(d = new Date()) {
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
+import { isoDateUTC } from '../utils.js';
+import { parseArgs } from './lib/common.mjs';
 
 function isIsoDate(str) {
   return /^\d{4}-\d{2}-\d{2}$/.test(str || '');
@@ -29,11 +12,17 @@ function isIsoDate(str) {
 function addDaysIso(startDate, addDays) {
   const d = new Date(`${startDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + addDays);
-  return toIsoDateUTC(d);
+  return isoDateUTC(d);
 }
 
-const args = parseArgs(process.argv);
-const startDate = args.startDate || toIsoDateUTC();
+const rawArgs = parseArgs();
+const args = {
+  startDate: rawArgs['start-date'] ?? null,
+  days: rawArgs.days !== undefined ? Number(rawArgs.days) : 30,
+  force: rawArgs.force === 'true',
+  summaryFile: rawArgs['summary-file'] ?? null,
+};
+const startDate = args.startDate || isoDateUTC();
 const days = Number.isFinite(args.days) ? Math.max(1, Math.floor(args.days)) : 30;
 
 if (!isIsoDate(startDate)) {

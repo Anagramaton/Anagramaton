@@ -1,5 +1,5 @@
 // hexacoreCampaign.js — Campaign mode level definitions and progress tracking for Hexacore
-import { fnv1a32 } from './hexacoreDailyGenerator.js';
+import { fnv1a32, loadJSON, saveJSON } from './utils.js';
 
 const HX_CAMPAIGN_KEY = 'hexacore_campaign';
 const HX_CAMPAIGN_ACTIVE_KEY = 'hexacore_campaign_active';
@@ -84,17 +84,11 @@ export const CAMPAIGN_LEVELS = [
 /* ── Persistence ─────────────────────────────────────────────────── */
 
 export function getCampaignProgress() {
-  try {
-    const json = localStorage.getItem(HX_CAMPAIGN_KEY);
-    if (!json) return { levels: {} };
-    return JSON.parse(json);
-  } catch (_) {
-    return { levels: {} };
-  }
+  return loadJSON(HX_CAMPAIGN_KEY, { levels: {} });
 }
 
 function saveCampaignProgress(data) {
-  try { localStorage.setItem(HX_CAMPAIGN_KEY, JSON.stringify(data)); } catch (_) {}
+  saveJSON(HX_CAMPAIGN_KEY, data);
 }
 
 export function getCampaignLevelSeed(levelId) {
@@ -102,23 +96,15 @@ export function getCampaignLevelSeed(levelId) {
 }
 
 function saveCampaignSession() {
-  try {
-    localStorage.setItem(HX_CAMPAIGN_SESSION_KEY, JSON.stringify({
-      activeLevelId: _activeLevelId,
-      levelProgress: _levelProgress,
-      sessionStartedAt: _levelSession.startedAt,
-    }));
-  } catch (_) {}
+  saveJSON(HX_CAMPAIGN_SESSION_KEY, {
+    activeLevelId: _activeLevelId,
+    levelProgress: _levelProgress,
+    sessionStartedAt: _levelSession.startedAt,
+  });
 }
 
 export function loadCampaignSession() {
-  try {
-    const json = localStorage.getItem(HX_CAMPAIGN_SESSION_KEY);
-    if (!json) return null;
-    return JSON.parse(json);
-  } catch (_) {
-    return null;
-  }
+  return loadJSON(HX_CAMPAIGN_SESSION_KEY);
 }
 
 export function clearCampaignSession() {

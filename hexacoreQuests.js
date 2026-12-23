@@ -1,13 +1,14 @@
 // hexacoreQuests.js — Daily/Weekly Quest system for Hexacore
 
+import { escapeHtml, isoDateUTC, loadJSON, saveJSON } from './utils.js';
+
 const HX_DAILY_QUESTS_KEY = 'hexacore_daily_quests';
 const HX_WEEKLY_QUEST_KEY = 'hexacore_weekly_quest';
 
 /* ── Date helpers ───────────────────────────────────────────────── */
 
 export function getTodayString() {
-  const now = new Date();
-  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(now.getUTCDate()).padStart(2, '0')}`;
+  return isoDateUTC();
 }
 
 export function getWeekString() {
@@ -81,38 +82,14 @@ function dateSeed(str) {
 
 const HX_WEEKLY_LOGIN_KEY = 'hexacore_weekly_login';
 
-function loadDailyState() {
-  try {
-    const json = localStorage.getItem(HX_DAILY_QUESTS_KEY);
-    return json ? JSON.parse(json) : null;
-  } catch (_) { return null; }
-}
+function loadDailyState()       { return loadJSON(HX_DAILY_QUESTS_KEY); }
+function saveDailyState(state)  { saveJSON(HX_DAILY_QUESTS_KEY, state); }
 
-function saveDailyState(state) {
-  try { localStorage.setItem(HX_DAILY_QUESTS_KEY, JSON.stringify(state)); } catch (_) {}
-}
+function loadWeeklyState()      { return loadJSON(HX_WEEKLY_QUEST_KEY); }
+function saveWeeklyState(state) { saveJSON(HX_WEEKLY_QUEST_KEY, state); }
 
-function loadWeeklyState() {
-  try {
-    const json = localStorage.getItem(HX_WEEKLY_QUEST_KEY);
-    return json ? JSON.parse(json) : null;
-  } catch (_) { return null; }
-}
-
-function saveWeeklyState(state) {
-  try { localStorage.setItem(HX_WEEKLY_QUEST_KEY, JSON.stringify(state)); } catch (_) {}
-}
-
-function loadWeeklyLoginState() {
-  try {
-    const json = localStorage.getItem(HX_WEEKLY_LOGIN_KEY);
-    return json ? JSON.parse(json) : null;
-  } catch (_) { return null; }
-}
-
-function saveWeeklyLoginState(state) {
-  try { localStorage.setItem(HX_WEEKLY_LOGIN_KEY, JSON.stringify(state)); } catch (_) {}
-}
+function loadWeeklyLoginState()      { return loadJSON(HX_WEEKLY_LOGIN_KEY); }
+function saveWeeklyLoginState(state) { saveJSON(HX_WEEKLY_LOGIN_KEY, state); }
 
 /**
  * Record today's login for the weekly login-streak quest.
@@ -299,13 +276,6 @@ export function initQuests() {
 }
 
 /* ── Quest UI ───────────────────────────────────────────────────── */
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
 
 function renderQuestsModal() {
   const body = document.getElementById('hx-quests-body');

@@ -1,15 +1,10 @@
 // ============================================================================
 // seedPhrases.js
-// Phrase pathfinding + placement + (optional) seed-pair selection/placement
+// Phrase pathfinding + placement (pair selection lives in the board generators)
 // ============================================================================
 
 // ===== Imports =====
-import { ADJ_DIRS, hexKey, getAllCoords, isValidCoord } from './gridCoords.js';
-import { shuffledArray } from './utils.js';
-import phraseHints from './phraseHints.js';
-
-// ===== Public constants =====
-export const DEFAULT_SEED_TRIES = 100;
+import { ADJ_DIRS, hexKey, getAllCoords, isValidCoord, hexDistance } from './gridCoords.js';
 
 // ============================================================================
 // SECTION 1: Utilities
@@ -42,10 +37,6 @@ export function phrasesSameLength(A, B) {
 
 const BEAM_WIDTH = 6;
 
-function hexDist(q, r) {
-  return Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
-}
-
 function findPhrasePath(grid, phrase, radius, preferKeys = new Set()) {
   const coords = getAllCoords(radius);
   const letters = sanitizePhrase(phrase).split('');
@@ -55,7 +46,7 @@ function findPhrasePath(grid, phrase, radius, preferKeys = new Set()) {
   // Sort starting positions: closest to centre first, take nearest 40
   const starts = coords
     .slice()
-    .sort((a, b) => hexDist(a.q, a.r) - hexDist(b.q, b.r))
+    .sort((a, b) => hexDistance(a.q, a.r) - hexDistance(b.q, b.r))
     .slice(0, 40);
 
   function dfs(q, r, idx, path, visited) {
@@ -86,7 +77,7 @@ function findPhrasePath(grid, phrase, radius, preferKeys = new Set()) {
       const nCell = grid[nKey];
       if (nCell && nCell !== letters[idx + 1]) continue;
 
-      const dist        = hexDist(nq, nr);
+      const dist        = hexDistance(nq, nr);
       const centrality  = radius - dist;                          // 0..radius, higher = more central
       const overlapBonus = (nCell && nCell === letters[idx + 1]) ? 3 : 0;
       const preferBonus  = preferKeys.has(nKey) ? 5 : 0;
@@ -139,90 +130,6 @@ function placePhrase(grid, path, phrase) {
 }
 
 // ============================================================================
-// SECTION 4: Try placing one phrase pair (used by seedPhrasePair)
-//
-// Fix from original: rollback now uses snapshot/restore instead of the
-// conditional-delete approach, which was unreliable when A and B shared tiles.
-// ============================================================================
-export function tryPlaceSeedPairOnce(grid, radius, pairEntry) {
-  if (!pairEntry || !Array.isArray(pairEntry.phrases)) return null;
-
-  const [rawA, rawB] = pairEntry.phrases;
-  const hints = pairEntry.hints;
-
-  const A = sanitizePhrase(rawA);
-  const B = sanitizePhrase(rawB);
-  if (!phrasesSameLength(A, B)) return null;
-
-  // Snapshot before touching the grid — safe restore on any failure
-  const snapshot = { ...grid };
-
-  const pathA = findPhrasePath(grid, A, radius);
-  if (!pathA) {
-    // Nothing written yet — no restore needed
-    return null;
-  }
-
-  // Tentatively place A so B's pathfinding can see its letters
-  placePhrase(grid, pathA, A);
-
-  const pathB = findPhrasePath(grid, B, radius);
-  if (!pathB) {
-    // Restore grid to pre-A state
-    Object.keys(grid).forEach(k => delete grid[k]);
-    Object.assign(grid, snapshot);
-    return null;
-  }
-
-  // Commit B (A already written)
-  placePhrase(grid, pathB, B);
-
-  return {
-    phrases:      [rawA, rawB],
-    cleanPhrases: [A, B],
-    hints,
-    pathA,
-    pathB,
-  };
-}
-
-// ============================================================================
-// SECTION 5: Seed a phrase pair (public helper used outside daily flow)
-// ============================================================================
-export function seedPhrasePair(grid, radius, maxTries = DEFAULT_SEED_TRIES) {
-  if (!grid) throw new Error('seedPhrasePair: grid is required');
-
-  const pool = shuffledArray(phraseHints.slice());
-  let placed = null;
-
-  for (let i = 0; i < Math.min(maxTries, pool.length); i++) {
-    const entry    = pool[i % pool.length];
-    const snapshot = { ...grid };
-
-    const result = tryPlaceSeedPairOnce(grid, radius, entry);
-    if (result) {
-      placed = result;
-      break;
-    } else {
-      Object.keys(grid).forEach(k => delete grid[k]);
-      Object.assign(grid, snapshot);
-    }
-  }
-
-  if (!placed) return null;
-
-  return {
-    phraseA: placed.phrases[0],
-    phraseB: placed.phrases[1],
-    cleanA:  placed.cleanPhrases[0],
-    cleanB:  placed.cleanPhrases[1],
-    pathA:   placed.pathA,
-    pathB:   placed.pathB,
-    hints:   placed.hints,
-  };
-}
-
-// ============================================================================
-// SECTION 6: Exports
+// SECTION 4: Exports
 // ============================================================================
 export { findPhrasePath, placePhrase };

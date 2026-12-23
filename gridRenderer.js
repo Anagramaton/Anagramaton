@@ -6,7 +6,8 @@ import {
 } from './constants.js';
 
 import { Point, Hex, Layout }        from './gridLayout.js';
-import { OrientationPointy, hexKey } from './gridOrientation.js';
+import { OrientationPointy }         from './gridOrientation.js';
+import { hexKey }                    from './gridCoords.js';
 
 import { createTile }           from './tileFactory.js';
 import { buildDefs, initSvg }   from './svgKit.js';

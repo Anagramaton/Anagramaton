@@ -3,10 +3,11 @@ import { playSound } from './audioEngine.js';
 import { renderGrid } from './gridRenderer.js';
 import { gameState } from './gameState.js';
 import { GRID_RADIUS } from './constants.js';
-import { areAxialNeighbors } from './utils.js';
+import { areAxialNeighbors, estDateStr, saveJSON } from './utils.js';
+import { sanitizePhrase } from './seedPhrases.js';
 import { isValidWord } from './gameLogic.js';
 import { recomputeAllWordScores } from './scoreLogic.js';
-import { buildBoardEntries, buildPool, solveExactNonBlocking } from './scoringAndSolver.js';
+import { buildBoardEntries, buildPool, runSolverInBackground } from './scoringAndSolver.js';
 
 const PLAYED_BOARDS_KEY = 'anagramaton_played_unlimited';
 const POOL_MAX_PLAYED   = 50;
@@ -19,10 +20,7 @@ function getPlayedBoards() {
 }
 
 function markBoardPlayed(id) {
-  try {
-    const played = [...getPlayedBoards(), id].slice(-POOL_MAX_PLAYED);
-    localStorage.setItem(PLAYED_BOARDS_KEY, JSON.stringify(played));
-  } catch {}
+  saveJSON(PLAYED_BOARDS_KEY, [...getPlayedBoards(), id].slice(-POOL_MAX_PLAYED));
 }
 
 async function fetchUnlimitedBoard() {
@@ -209,58 +207,17 @@ function handlePointerUp(e) {
 // Prebuilt board helpers (daily mode)
 // ============================================================================
 
-/** Returns today's date string in EST (UTC-5), e.g. "2026-04-17". */
-function getTodayEST() {
-  const EST_OFFSET_MS = -5 * 60 * 60 * 1000;
-  const nowEst = new Date(Date.now() + EST_OFFSET_MS);
-  const y = nowEst.getUTCFullYear();
-  const m = String(nowEst.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(nowEst.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-/** Fetches /prebuiltBoards.json and returns it if the date matches today, else null. */
+/** Fetches /prebuiltBoards.json and returns it if the date matches today (EST, UTC-5), else null. */
 async function fetchTodaysPrebuiltBoard() {
   try {
     const res = await fetch('/prebuiltBoards.json');
     if (!res.ok) return null;
     const board = await res.json();
-    if (board.date !== getTodayEST()) return null;
+    if (board.date !== estDateStr()) return null;
     return board;
   } catch {
     return null;
   }
-}
-
-/** Kicks off the background board solver after a prebuilt board is loaded. */
-function runSolverInBackground(boardEntries, POOL) {
-  requestAnimationFrame(() => {
-    setTimeout(async () => {
-      try {
-        const { best10, finalTotal } = await solveExactNonBlocking({
-          POOL,
-          boardEntries,
-          TARGET: 10,
-          timeBudgetMs: 2500,
-          sliceMs: 16,
-          hardNodeCap: 600_000,
-          earlyAcceptRatio: 1.01,
-        });
-        if (best10?.length) {
-          gameState.boardTop10 = best10;
-          gameState.boardTop10Total = Number(finalTotal) || 0;
-          gameState.boardTop10Paths = best10.map(x => {
-            const be = boardEntries.find(b => b.word === x.word);
-            return be ? be.tiles.map(t => t.key) : [];
-          });
-        }
-      } catch (e) {
-        console.error('Exact solver error:', e);
-      } finally {
-        gameState._resolveBoardSolver?.();
-      }
-    }, 0);
-  });
 }
 
 // ============================================================================
@@ -275,7 +232,7 @@ export async function initializeGrid() {
   // (un-awaited) initializeGrid() call has a valid value, e.g. the
   // already-completed-today localStorage check in main.js.
   if (gameState.mode === 'daily') {
-    gameState.dailyId = getTodayEST().replace(/-/g, '_');
+    gameState.dailyId = estDateStr().replace(/-/g, '_');
   }
 
   gameState.boardSolverReady = new Promise((resolve) => {
@@ -302,8 +259,8 @@ export async function initializeGrid() {
 
       const parts = (board.seedPhrase || '').split('/');
       gameState.phraseCleanLetters = {
-        phrase1: (parts[0] || '').replace(/[^A-Za-z]/g, '').toUpperCase(),
-        phrase2: (parts[1] || '').replace(/[^A-Za-z]/g, '').toUpperCase(),
+        phrase1: sanitizePhrase(parts[0]),
+        phrase2: sanitizePhrase(parts[1]),
       };
 
       // Populate the shared placedWords array used by scoring/solver

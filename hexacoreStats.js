@@ -1,6 +1,7 @@
 // hexacoreStats.js — Hexacore stats tracking + chart data helpers
 
 import { getXPData, getXPForLevel, HX_MAX_LEVEL } from './hexacoreXP.js';
+import { loadJSON, saveJSON } from './utils.js';
 
 const HX_STATS_KEY = 'hexacore_stats_v1';
 const MAX_HISTORY = 100;
@@ -24,24 +25,19 @@ function safeNumber(v, fallback = 0) {
 }
 
 export function getStats() {
-  try {
-    const raw = localStorage.getItem(HX_STATS_KEY);
-    if (!raw) return structuredClone(DEFAULT_STATS);
-    const parsed = JSON.parse(raw);
-    return {
-      ...structuredClone(DEFAULT_STATS),
-      ...parsed,
-      tileUsage: { ...DEFAULT_STATS.tileUsage, ...(parsed?.tileUsage || {}) },
-      gemsByType: { ...DEFAULT_STATS.gemsByType, ...(parsed?.gemsByType || {}) },
-      sessions: Array.isArray(parsed?.sessions) ? parsed.sessions.slice(-MAX_HISTORY) : [],
-    };
-  } catch (_) {
-    return structuredClone(DEFAULT_STATS);
-  }
+  const parsed = loadJSON(HX_STATS_KEY);
+  if (!parsed) return structuredClone(DEFAULT_STATS);
+  return {
+    ...structuredClone(DEFAULT_STATS),
+    ...parsed,
+    tileUsage: { ...DEFAULT_STATS.tileUsage, ...(parsed?.tileUsage || {}) },
+    gemsByType: { ...DEFAULT_STATS.gemsByType, ...(parsed?.gemsByType || {}) },
+    sessions: Array.isArray(parsed?.sessions) ? parsed.sessions.slice(-MAX_HISTORY) : [],
+  };
 }
 
 function saveStats(stats) {
-  try { localStorage.setItem(HX_STATS_KEY, JSON.stringify(stats)); } catch (_) {}
+  saveJSON(HX_STATS_KEY, stats);
 }
 
 export function saveSessionHistory(session) {

@@ -1,3 +1,4 @@
+import { createModalController } from './modalKit.js';
 
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -11,7 +12,8 @@
   const bonusEl  = $('rom-bonus');
   const closeBtn = $('rom-close-btn');
 
-  let lastFocused = null;
+  // open / close / focus trap are shared with the How-To modals (modalKit.js)
+  const controller = createModalController({ modal, focusTarget: (dlg) => closeBtn || dlg });
 
   /* ── Open / Close ───────────────────────────────────────────── */
   function openModal({ words = [], baseTotal = 0, bonusTotal = 0, totalScore = 0 } = {}) {
@@ -19,40 +21,12 @@
     baseEl.textContent  = baseTotal;
     bonusEl.textContent = bonusTotal;
 
-    lastFocused = document.activeElement;
-    modal.classList.remove('rom--hidden');
-    document.body.classList.add('rom-open');
-
     // Scroll dialog back to top each open
-    dialog.scrollTop = 0;
-
-    (closeBtn || dialog).focus();
-    trapFocus(true);
+    controller.open(() => { dialog.scrollTop = 0; });
   }
 
   function closeModal() {
-    modal.classList.add('rom--hidden');
-    document.body.classList.remove('rom-open');
-    trapFocus(false);
-    if (lastFocused && typeof lastFocused.focus === 'function') {
-      lastFocused.focus();
-    }
-  }
-
-  /* ── Focus trap ─────────────────────────────────────────────── */
-  let focusHandler = null;
-  function trapFocus(enable) {
-    if (enable && !focusHandler) {
-      focusHandler = () => {
-        if (!dialog.contains(document.activeElement)) {
-          (closeBtn || dialog).focus();
-        }
-      };
-      document.addEventListener('focusin', focusHandler);
-    } else if (!enable && focusHandler) {
-      document.removeEventListener('focusin', focusHandler);
-      focusHandler = null;
-    }
+    controller.close();
   }
 
   /* ── Close interactions ─────────────────────────────────────── */
@@ -78,6 +52,8 @@
      DUEL BOARD — enhanced sections
      ════════════════════════════════════════════════════════════ */
   (() => {
+
+    const byScoreDesc = (a, b) => (Number(b.score) || 0) - (Number(a.score) || 0);
 
     /* ── Section builders ─────────────────────────────────────── */
     function ensureDismissHint() {
@@ -182,27 +158,21 @@
       return meter;
     }
 
-    function ensureSummarySection() {
-      let sec = $('rom-summary');
+    // Create (once) a <section class="rom__block rom__block--{kind}"> just above the action buttons
+    function ensureBlockSection(id, kind) {
+      let sec = $(id);
       if (sec) return sec;
       sec = document.createElement('section');
-      sec.id = 'rom-summary';
-      sec.className = 'rom__block rom__block--summary';
+      sec.id = id;
+      sec.className = `rom__block rom__block--${kind}`;
       const actions = dialog.querySelector('.rom__actions');
       dialog.insertBefore(sec, actions);
       return sec;
     }
 
-    function ensureBadgeStrip() {
-      let sec = $('rom-badges');
-      if (sec) return sec;
-      sec = document.createElement('section');
-      sec.id = 'rom-badges';
-      sec.className = 'rom__block rom__block--badges';
-      const actions = dialog.querySelector('.rom__actions');
-      dialog.insertBefore(sec, actions);
-      return sec;
-    }
+    function ensureSummarySection() { return ensureBlockSection('rom-summary', 'summary'); }
+
+    function ensureBadgeStrip() { return ensureBlockSection('rom-badges', 'badges'); }
 
     function ensureTabbedArea() {
       let wrap = $('rom-tabs');
@@ -363,26 +333,23 @@
         `;
       }
 
-      const byScoreDesc = (a, b) => (Number(b.score) || 0) - (Number(a.score) || 0);
+      // One <div class="rom__row ..."> per word
+      const rowsHtml = (items, rowClass = 'rom__row') => items.map(w => `
+              <div class="${rowClass}">
+                <span class="rom__word">${String(w.word || '').toUpperCase()}</span>
+                <span class="rom__score-chip">+${w.score}</span>
+              </div>`).join('');
 
       if (yoursPanel) {
         const sorted = [...wordsWithScores].sort(byScoreDesc);
         yoursPanel.innerHTML = sorted.length
-          ? sorted.map(w => `
-              <div class="rom__row">
-                <span class="rom__word">${String(w.word || '').toUpperCase()}</span>
-                <span class="rom__score-chip">+${w.score}</span>
-              </div>`).join('')
+          ? rowsHtml(sorted)
           : '<p>No words submitted.</p>';
       }
 
       if (boardPanel) {
         boardPanel.innerHTML = (boardTop10 || []).length
-          ? [...boardTop10].sort(byScoreDesc).map(w => `
-              <div class="rom__row">
-                <span class="rom__word">${String(w.word || '').toUpperCase()}</span>
-                <span class="rom__score-chip">+${w.score}</span>
-              </div>`).join('')
+          ? rowsHtml([...boardTop10].sort(byScoreDesc))
           : '<p>No board data available.</p>';
       }
 
@@ -390,11 +357,7 @@
         const yourSet = new Set(wordsWithScores.map(w => String(w.word || '').toUpperCase()));
         const missed  = (boardTop10 || []).filter(b => !yourSet.has(String(b.word || '').toUpperCase()));
         missedPanel.innerHTML = missed.length
-          ? missed.map(m => `
-              <div class="rom__row rom__row--missed">
-                <span class="rom__word">${String(m.word || '').toUpperCase()}</span>
-                <span class="rom__score-chip">+${m.score}</span>
-              </div>`).join('')
+          ? rowsHtml(missed, 'rom__row rom__row--missed')
           : '<p>You covered all of the board\'s top words! 🎯</p>';
       }
     }
@@ -411,7 +374,6 @@
                            : Array.isArray(d.words)           ? d.words.map(w => ({ word: w, score: 0 }))
                            : [];
 
-      const byScoreDesc = (a, b) => (Number(b.score) || 0) - (Number(a.score) || 0);
       const youSorted   = [...youItems].sort(byScoreDesc).slice(0, 10);
       const themSorted  = [...boardTop10].sort(byScoreDesc).slice(0, 10);
 

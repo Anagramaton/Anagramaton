@@ -25,7 +25,11 @@ Click the **HOW TO PLAY** button on the start screen (or the 🎮 icon in the se
 | `scoreLogic.js` | Scoring formula (base points + reuse + length multipliers) |
 | `roundOverModal.js` | End-of-round results modal (Summary, Your 10, Board Top 10, Missed) |
 | `howToModal.js` | Multi-page "How to Play" modal |
-| `scripts/` | Local dev scripts (`npm run generate`) |
+| `modalKit.js` | Shared modal behaviour (open / close / focus trap) and the How-To carousel, used by both How-To modals and the round-over modal |
+| `gridLogic.js` / `gridLogicPure.js` | Board generators — the browser's fallback generator / the Node generator behind the daily and unlimited board workflows |
+| `boardGenCommon.js` | Board-generation helpers both generators share (candidate words, placement scoring, anchor paths, fill steps) |
+| `utils.js` | Shared helpers: seeded RNG, string hash, `escapeHtml`, date strings, localStorage JSON |
+| `scripts/` | Local dev scripts (`npm run generate`); `scripts/lib/common.mjs` holds the CLI helpers they share |
 
 
 ## Deploying to Vercel

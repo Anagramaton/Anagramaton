@@ -1,20 +1,10 @@
 import { GRID_RADIUS } from './constants.js';
 import { getAllCoords, hexKey, ADJ_DIRS, isValidCoord } from './gridCoords.js';
-import wordList_4 from './wordList_4.js';
-import wordList_5 from './wordList_5.js';
-import wordList_6 from './wordList_6.js';
-import wordList_7 from './wordList_7.js';
-import wordList_8 from './wordList_8.js';
-import wordList_9 from './wordList_9.js';
-import wordList_10 from './wordList_10.js';
-import wordList_11 from './wordList_11.js';
-import wordList_12 from './wordList_12.js';
-import wordList_13 from './wordList_13.js';
-import wordList_14 from './wordList_14.js';
-import wordList_15 from './wordList_15.js';
-import wordList_16plus from './wordList_16plus.js';
+import { wordList } from './gameLogic.js';
+import { fnv1a32, isoDateLocal, mkSeededRng } from './utils.js';
 
-const LETTER_POINTS = {
+// Hexacore letter values — shared with hexacore.js (HX_LETTER_POINTS)
+export const LETTER_POINTS = {
   A: 2, E: 2, I: 2, O: 2,
   U: 3, R: 3, S: 3, T: 3, L: 3, N: 3,
   D: 4, H: 4, Y: 4, G: 4,
@@ -26,20 +16,11 @@ const LETTER_POINTS = {
   Q: 10, X: 10, Z: 10,
 };
 
-const GEM_MULTIPLIERS = {
-  gemEmerald:  2,
-  gemGold:     3,
-  gemSapphire: 4,
-  gemPearl:    5,
-  gemTanzanite: 6,
-  gemRuby:     7,
-  gemDiamond:  8,
-};
-
 const DAILY_ROTATING_GEM_TYPES = ['gemEmerald', 'gemGold'];
 const DAILY_ROTATING_RUNE_TYPES = ['rune', 'amethyst'];
 
-const DAILY_PORTAL_ENTRY_CORNERS = [
+// Edge tiles of the radius-4 grid that may become portal entries / exits — shared with hexacore.js
+export const DAILY_PORTAL_ENTRY_CORNERS = [
   { q:  0, r: -4 },
   { q:  1, r: -4 },
   { q:  2, r: -4 },
@@ -53,7 +34,7 @@ const DAILY_PORTAL_ENTRY_CORNERS = [
   { q:  4, r: -1 },
 ];
 
-const DAILY_PORTAL_EXIT_CORNERS = [
+export const DAILY_PORTAL_EXIT_CORNERS = [
   { q: -4, r:  1 },
   { q:  3, r:  1 },
   { q: -4, r:  2 },
@@ -73,33 +54,7 @@ const DAILY_DIGRAPH_OPTIONS = [
   'LE', 'ED', 'ES', 'UN', 'GH', 'CR', 'WH', 'NT', 'NG', 'TY',
 ];
 
-function toIsoDate(d = new Date()) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-export function fnv1a32(input) {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-export function mkSeededRng(seed) {
-  let s = (seed >>> 0) || 1;
-  return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 0x100000000;
-}
-
-const ANAGRAMATON_DICTIONARY = [
-  ...wordList_4, ...wordList_5, ...wordList_6, ...wordList_7,
-  ...wordList_8, ...wordList_9, ...wordList_10, ...wordList_11,
-  ...wordList_12, ...wordList_13, ...wordList_14, ...wordList_15,
-  ...wordList_16plus,
-].map(w => String(w || '').toUpperCase());
+const ANAGRAMATON_DICTIONARY = wordList.map(w => String(w || '').toUpperCase());
 
 function shuffled(list, rng) {
   const arr = list.slice();
@@ -420,7 +375,7 @@ function estimateBoardScore(placedWords) {
 // ═══════════════════════════════════════════════════════════════════════════
 
 export function generateDailyHexacoreBoard({
-  date = toIsoDate(),
+  date = isoDateLocal(),
   maxAttempts = 10,
   radius = GRID_RADIUS,
   attemptSeedOffset = 0,
@@ -500,11 +455,11 @@ export function generateDailyHexacoreBoard({
   throw new Error(`Unable to generate a valid daily board for ${date} after ${maxAttempts} attempts`);
 }
 
-export function generateDailyHexacoreBatch({ startDate = toIsoDate(), count = 1 } = {}) {
+export function generateDailyHexacoreBatch({ startDate = isoDateLocal(), count = 1 } = {}) {
   const out = [];
   const d = new Date(`${startDate}T00:00:00`);
   for (let i = 0; i < count; i++) {
-    const date = toIsoDate(d);
+    const date = isoDateLocal(d);
     out.push(generateDailyHexacoreBoard({ date }));
     d.setDate(d.getDate() + 1);
   }

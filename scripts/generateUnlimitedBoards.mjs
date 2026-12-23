@@ -7,23 +7,14 @@ import { writeFileSync, readFileSync, mkdirSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
-// Stub browser globals that some imported modules reference
-globalThis.performance ??= { now: () => Date.now() };
-globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
-
+import { parseArgs } from './lib/common.mjs'; // also stubs the browser globals some imported modules reference
 import { generateBoardPure } from '../gridLogicPure.js';
 import { GRID_RADIUS as DEFAULT_RADIUS } from '../constants.js';
 import { buildBoardEntries, buildPool, solveExactNonBlocking } from '../scoringAndSolver.js';
+import { estDateStr } from '../utils.js';
 
 // ── CLI args ─────────────────────────────────────────────────────────────────
-const args = Object.fromEntries(
-  process.argv.slice(2)
-    .filter(a => a.startsWith('--'))
-    .map(a => {
-      const [k, v] = a.slice(2).split('=');
-      return [k, v ?? 'true'];
-    })
-);
+const args = parseArgs();
 
 // max 50 per run — caps solver time to a reasonable CI budget (~5 min for 50 boards)
 const COUNT     = Math.min(50, Math.max(1, parseInt(args['count']     ?? '10', 10)));
@@ -33,15 +24,8 @@ const DATE_OVERRIDE = args['date'] ?? null;
 // ── Eastern Standard Time date (UTC-5) ──────────────────────────────────────
 // NOTE: Uses a fixed UTC-5 offset (EST). During summer, Eastern Time is EDT
 // (UTC-4), but the workflow cron is fixed at 05:10 UTC so both stay in sync.
-const EST_OFFSET_MS = -5 * 60 * 60 * 1000;
-
 function getEstDateStr() {
-  if (DATE_OVERRIDE) return DATE_OVERRIDE;
-  const nowEst = new Date(Date.now() + EST_OFFSET_MS);
-  const y = nowEst.getUTCFullYear();
-  const m = String(nowEst.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(nowEst.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return DATE_OVERRIDE || estDateStr();
 }
 
 // ── Paths ────────────────────────────────────────────────────────────────────
@@ -63,13 +47,7 @@ function loadManifest() {
 // ── Pruning ──────────────────────────────────────────────────────────────────
 function pruneManifest(manifest) {
   // Compute the cutoff date as an EST date string (UTC-5)
-  const cutoffMs  = Date.now() + EST_OFFSET_MS - KEEP_DAYS * 24 * 60 * 60 * 1000;
-  const cutoffEst = new Date(cutoffMs);
-  const cutoffStr = [
-    cutoffEst.getUTCFullYear(),
-    String(cutoffEst.getUTCMonth() + 1).padStart(2, '0'),
-    String(cutoffEst.getUTCDate()).padStart(2, '0'),
-  ].join('-');
+  const cutoffStr = estDateStr(Date.now() - KEEP_DAYS * 24 * 60 * 60 * 1000);
 
   manifest.boards = manifest.boards.filter(b => b.date >= cutoffStr);
 }

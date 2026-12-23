@@ -5,15 +5,7 @@ import { getXPData } from './hexacoreXP.js';
 import { getAchievements, claimAchievement, createAchievementConfetti } from './hexacoreAchievements.js';
 import { getBadgesWithState, getAvailableTitles, getSelectedTitle, setSelectedTitle, getSelectedDisplayTitle } from './hexacoreBadges.js';
 import { getStatsSummary, getChartData, getSessionHistory } from './hexacoreStats.js';
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+import { escapeHtml } from './utils.js';
 
 function sparkline(series, stroke = '#4cc9f0') {
   if (!series.length) return '<svg viewBox="0 0 100 24" class="hx-mini-chart"><text x="4" y="14">No data</text></svg>';

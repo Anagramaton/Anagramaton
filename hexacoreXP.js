@@ -1,5 +1,7 @@
 // hexacoreXP.js — XP & Player Level system for Hexacore
 
+import { loadJSON, saveJSON } from './utils.js';
+
 const HX_XP_KEY = 'hexacore_player_xp';
 
 // Base XP per word length
@@ -87,20 +89,13 @@ export function getLevelForXP(xp) {
 }
 
 export function loadXPData() {
-  try {
-    const json = localStorage.getItem(HX_XP_KEY);
-    if (!json) return { xp: 0, level: 1 };
-    const data = JSON.parse(json);
-    return { xp: data.xp ?? 0, level: data.level ?? 1 };
-  } catch (_) {
-    return { xp: 0, level: 1 };
-  }
+  const data = loadJSON(HX_XP_KEY);
+  if (!data) return { xp: 0, level: 1 };
+  return { xp: data.xp ?? 0, level: data.level ?? 1 };
 }
 
 export function saveXPData(xp, level) {
-  try {
-    localStorage.setItem(HX_XP_KEY, JSON.stringify({ xp, level }));
-  } catch (_) { /* quota / private */ }
+  saveJSON(HX_XP_KEY, { xp, level });
 }
 
 export function getXPData() {

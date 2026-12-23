@@ -156,11 +156,6 @@
   }
 }
 
-/* ── Hex grid ───────────────────────────────────────────────────── */
-#hex-grid {
-  touch-action: none;
-}
-
 /* ── Round-over modal: mobile tweaks ────────────────────────────── */
 @media (max-width: 640px) {
   .rom__dismiss-hint {

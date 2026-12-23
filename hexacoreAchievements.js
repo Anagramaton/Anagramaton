@@ -3,6 +3,7 @@
 import { addXP, getXPData, showXPGainNotification } from './hexacoreXP.js';
 import { getStatsSummary, updateStatTracking } from './hexacoreStats.js';
 import { updateAchievementQuestProgress } from './hexacoreQuests.js';
+import { loadJSON, saveJSON } from './utils.js';
 
 const HX_ACHIEVEMENTS_KEY = 'hexacore_achievements_v1';
 
@@ -69,17 +70,11 @@ function defaultState() {
 }
 
 function loadState() {
-  try {
-    const raw = localStorage.getItem(HX_ACHIEVEMENTS_KEY);
-    if (!raw) return defaultState();
-    return { ...defaultState(), ...JSON.parse(raw) };
-  } catch (_) {
-    return defaultState();
-  }
+  return { ...defaultState(), ...loadJSON(HX_ACHIEVEMENTS_KEY) };
 }
 
 function saveState(state) {
-  try { localStorage.setItem(HX_ACHIEVEMENTS_KEY, JSON.stringify(state)); } catch (_) {}
+  saveJSON(HX_ACHIEVEMENTS_KEY, state);
 }
 
 function announceUnlock(text) {

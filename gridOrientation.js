@@ -8,5 +8,3 @@ export const OrientationPointy = {
   f3: 1.5,
   start_angle: 0.5,
 };
-
-export const hexKey = (q, r) => `${q},${r}`;

@@ -3,6 +3,7 @@
 import { updateAchievementProgress } from './hexacoreAchievements.js';
 import { updateBadgeProgress } from './hexacoreBadges.js';
 import { getStatsSummary } from './hexacoreStats.js';
+import { loadJSON, saveJSON } from './utils.js';
 
 const HX_PROFILE_KEY = 'hexacore_player_profile';
 
@@ -18,17 +19,11 @@ const DEFAULT_PROFILE = {
 };
 
 export function getProfile() {
-  try {
-    const json = localStorage.getItem(HX_PROFILE_KEY);
-    if (!json) return { ...DEFAULT_PROFILE };
-    return { ...DEFAULT_PROFILE, ...JSON.parse(json) };
-  } catch (_) {
-    return { ...DEFAULT_PROFILE };
-  }
+  return { ...DEFAULT_PROFILE, ...loadJSON(HX_PROFILE_KEY) };
 }
 
 function saveProfile(data) {
-  try { localStorage.setItem(HX_PROFILE_KEY, JSON.stringify(data)); } catch (_) {}
+  saveJSON(HX_PROFILE_KEY, data);
 }
 
 /**
@@ -69,13 +64,6 @@ export function updateProfile(sessionData) {
 
   saveProfile(profile);
   return profile;
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }
 
 export function openProfileModal() {

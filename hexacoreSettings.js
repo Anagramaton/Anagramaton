@@ -3,6 +3,7 @@
 import { openQuestsModal }  from './hexacoreQuests.js';
 import { openProfileModal } from './hexacoreProfile.js';
 import { getXPData }        from './hexacoreXP.js';
+import { easternDateStr, escapeHtml } from './utils.js';
 
 /* ──────────────────────────────────────────────────────────────────
    Intercept the Anagramaton settings-btn click when hx-active.
@@ -32,20 +33,6 @@ import { getXPData }        from './hexacoreXP.js';
   });
 
   /* ── Daily-completion helpers ─────────────────────────────────── */
-
-  function easternDateStr() {
-    try {
-      const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'America/New_York',
-        year: 'numeric', month: '2-digit', day: '2-digit',
-      }).formatToParts(new Date());
-      const get = type => parts.find(p => p.type === type)?.value ?? '';
-      return `${get('year')}-${get('month')}-${get('day')}`;
-    } catch (_) {
-      const d = new Date();
-      return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-    }
-  }
 
   function isDailyCompleted() {
     try {
@@ -278,14 +265,5 @@ import { getXPData }        from './hexacoreXP.js';
     // Show first tab
     activateTab('mode');
     $('hx-settings-close')?.focus();
-  }
-
-  /* ── Utility ────────────────────────────────────────────────────── */
-
-  function escapeHtml(s) {
-    return String(s)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
   }
 })();

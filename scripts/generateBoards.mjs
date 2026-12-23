@@ -6,23 +6,16 @@ import { writeFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
-// Stub browser globals that some imported modules reference
-globalThis.performance ??= { now: () => Date.now() };
-globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
-
+import './lib/common.mjs'; // stubs the browser globals some imported modules reference
 import { generateBoardPure } from '../gridLogicPure.js';
+import { estDateStr } from '../utils.js';
 import { GRID_RADIUS as DEFAULT_RADIUS } from '../constants.js';
 import phraseHints from '../phraseHints.js';
 
 // ── Eastern Standard Time date (UTC-5) ──────────────────────────────────────
 // NOTE: This uses a fixed UTC-5 offset (EST). During summer, EST is UTC-4 (EDT),
 // but the workflow cron is also fixed at 05:00 UTC, so both stay in sync.
-const EST_OFFSET_MS = -5 * 60 * 60 * 1000;
-const nowEst = new Date(Date.now() + EST_OFFSET_MS);
-const year  = nowEst.getUTCFullYear();
-const month = String(nowEst.getUTCMonth() + 1).padStart(2, '0');
-const day   = String(nowEst.getUTCDate()).padStart(2, '0');
-const dateStr = `${year}-${month}-${day}`;
+const dateStr = estDateStr();
 
 // ── Deterministic, no-repeat phrase index ───────────────────────────────────
 // Epoch is 2025-01-01 midnight EST = 2025-01-01T05:00:00Z.
