@@ -16,19 +16,12 @@ import {
 } from './constants.js';
 import { isValidWord } from './gameLogic.js';
 import { createTile }  from './tileFactory.js';
-import {
-  submitScore,
-  fetchLeaderboard,
-  getPlayerName,
-  promptPlayerName,
-} from './leaderboard.js';
 import { Hex, Layout, Point } from './gridLayout.js';
 import { OrientationPointy }  from './gridOrientation.js';
 import { initSvg }            from './svgKit.js';
 import { unlockAudioContext, preloadBuffers, playSound, stopSound } from './audioEngine.js';
 import { getXPData, addXP, calcWordXP, getXPForLevel, updateXPBar as updateXPBarFn } from './hexacoreXP.js';
 import { getDailyQuests, getWeeklyQuest, updateQuestProgress, openQuestsModal, initQuests, showQuestCompleteToast } from './hexacoreQuests.js';
-import { openLeaderboardsModal } from './hexacoreLeaderboards.js';
 import {
   CAMPAIGN_LEVELS,
   getCampaignLevelProgress,
@@ -46,8 +39,6 @@ import { updateAchievementProgress } from './hexacoreAchievements.js';
 import { updateStatTracking, saveSessionHistory, updateStats } from './hexacoreStats.js';
 import { openModeSelectModal } from './hexacoreModeSelect.js';
 import { mkSeededRng } from './hexacoreDailyGenerator.js';
-
-const HX_LEADERBOARD_ID = 'hexacore';
 
 /* ── Hexacore-specific letter point values ─────────────────────── */
 const HX_LETTER_POINTS = {
@@ -86,8 +77,6 @@ const HX_CAMPAIGN_HUD_OPEN_KEY = 'hexacore_campaign_hud_open';
 /* ── Game mode flag (set by startHexacore) ─────────────────────── */
 let hxGameMode = null; // 'endless' | 'daily' | 'hexacoreDaily' | 'hexacoreDailyUnlimited' | 'campaign'
 const HX_VALID_MODES = ['endless', 'daily', 'hexacoreDaily', 'hexacoreDailyUnlimited', 'campaign'];
-const HX_DAILY_MODE_ID = 'hexacore_daily';
-const HX_DAILY_UNLIMITED_MODE_ID = 'hexacore_daily_unlimited';
 let _hxSavedTheme = null;  // stores the user's theme before Hexacore forces dark
 
 function hxIsDailyMode() {
@@ -5278,29 +5267,12 @@ async function completeDailyChallenge() {
   const penalty = getDailyUnusedPenalty();
   const finalScore = Math.max(0, wordTotal - penalty);
   const tilesUsed = 61 - hxState.tiles.length;
-  const solveTimeSeconds = Math.max(0, Math.round((Date.now() - (hxState.dailyStartMs || Date.now())) / 1000));
   const words = hxState.words.map(w => w.word);
   const wordsWithScores = hxState.words.map(w => ({ word: w.word, score: w.score ?? 0 }));
 
   hxState.dailyFinalScore = finalScore;
   hxState.dailyPenalty = penalty;
   hxState.dailyTilesUsed = tilesUsed;
-  const submissionDate = hxState.dailyBoardDate || null;
-
-  const submissionModeId = hxIsDailyUnlimitedMode() ? HX_DAILY_UNLIMITED_MODE_ID : HX_DAILY_MODE_ID;
-  const name = await getPlayerName();
-  if (name && submissionDate) {
-    await submitScore(
-      submissionDate,
-      finalScore,
-      words,
-      0,
-      submissionModeId,
-      { tilesUsed, penalty, solveTimeSeconds },
-    );
-  } else if (!submissionDate) {
-    console.warn('[hexacore] daily score submission skipped: missing daily board date');
-  }
 
   if (!hxIsDailyUnlimitedMode()) {
     // Persist completion so the Daily card is disabled until midnight ET.
@@ -5451,14 +5423,12 @@ function showDailyChallengeResults({ finalScore, wordTotal, penalty, tilesUsed, 
       </div>
       ${yourWordsHtml}
       ${optimalHtml}
-      <button id="hx-daily-leaderboard-btn" type="button">LEADERBOARD</button>
       <button id="hx-daily-again-btn" type="button">${hxIsDailyUnlimitedMode() ? 'NEW GAME' : 'PLAY AGAIN'}</button>
       <button id="hx-daily-menu-btn" type="button">MAIN MENU</button>
     </div>
   `;
   document.body.appendChild(overlay);
 
-  document.getElementById('hx-daily-leaderboard-btn')?.addEventListener('click', () => openLeaderboardsModal('daily'));
   document.getElementById('hx-daily-again-btn')?.addEventListener('click', () => {
     overlay.remove();
     startHexacore(hxIsDailyUnlimitedMode() ? 'hexacoreDailyUnlimited' : hxGameMode);
@@ -5518,7 +5488,7 @@ function triggerGameOver() {
   showGameOver();
 }
 
-async function showGameOver() {
+function showGameOver() {
   document.getElementById('hx-gameover-overlay')?.remove();
 
   const best = hxState.words.length > 0
@@ -5538,19 +5508,12 @@ async function showGameOver() {
         ${hxState.words.length} WORD${hxState.words.length !== 1 ? 'S' : ''} FOUND
         ${best ? `&nbsp;&middot;&nbsp; BEST: ${escapeHtml(best.word)} (${best.score} pts)` : ''}
       </div>
-      <div id="hx-lb-area" style="margin-bottom:1rem;font-size:0.8rem;min-height:2rem;color:#94a3b8;">
-        Loading leaderboard&hellip;
-      </div>
-      <button id="hx-btn-submit" class="hx-btn-primary" type="button">
-        🏆 SUBMIT SCORE &amp; VIEW LEADERBOARD
-      </button>
-      <button id="hx-btn-again" type="button">🔄 PLAY AGAIN</button>
+      <button id="hx-btn-again" class="hx-btn-primary" type="button">🔄 PLAY AGAIN</button>
       <button id="hx-btn-menu"  type="button">🏠 MAIN MENU</button>
     </div>
   `;
   document.body.appendChild(overlay);
 
-  document.getElementById('hx-btn-submit')?.addEventListener('click', handleSubmitScore);
   document.getElementById('hx-btn-again')?.addEventListener('click', () => {
     overlay.remove();
     clearHexacoreSave();
@@ -5559,92 +5522,6 @@ async function showGameOver() {
   document.getElementById('hx-btn-menu')?.addEventListener('click', () => {
     window.location.reload();
   });
-
-  // Auto-submit if player already has a name, otherwise load leaderboard in background
-  if (await getPlayerName()) {
-    handleSubmitScore();
-  } else {
-    loadLeaderboard();
-  }
-}
-
-async function handleSubmitScore() {
-  const btn = document.getElementById('hx-btn-submit');
-  if (!btn || btn.disabled) return;
-  btn.disabled    = true;
-  btn.textContent = '⏳ Submitting…';
-
-  let name = await getPlayerName();
-  if (!name) name = await promptPlayerName();
-  if (!name) {
-    btn.disabled    = false;
-    btn.textContent = '🏆 SUBMIT SCORE & VIEW LEADERBOARD';
-    return;
-  }
-
-  // dailyId = 'hexacore' is how the API key-partitions the hexacore leaderboard
-  const result = await submitScore(HX_LEADERBOARD_ID, hxState.score, hxState.words.map(w => w.word), 0, 'hexacore');
-  btn.textContent = '✓ SUBMITTED';
-
-  await loadLeaderboard(result);
-}
-
-async function loadLeaderboard(submitResult) {
-  const area = document.getElementById('hx-lb-area');
-  if (!area) return;
-  area.textContent = 'Loading…';
-
-  // dailyId = 'hexacore' partitions this leaderboard from daily/unlimited
-  const result = await fetchLeaderboard(HX_LEADERBOARD_ID, 'hexacore');
-
-  if (!result.configured || result.entries.length === 0) {
-    area.textContent = 'No leaderboard entries yet.';
-    return;
-  }
-
-  const currentPlayer = await getPlayerName();
-  const entries = result.entries.slice(0, 20);
-  let playerRank = -1;
-
-  const rows = entries.map((e, i) => {
-    const isCurrentPlayer = currentPlayer && e.player_name === currentPlayer;
-    if (isCurrentPlayer) playerRank = i + 1;
-    const rowStyle = isCurrentPlayer
-      ? 'color:#f59e0b;font-weight:bold'
-      : '';
-    return `
-    <tr class="hx-lb-row" style="${rowStyle}">
-      <td style="padding:0.35rem 0.5rem;opacity:0.5;width:2rem">${i + 1}</td>
-      <td class="hx-lb-player-name" style="padding:0.35rem 0.5rem">${escapeHtml(e.player_name || 'Anonymous')}</td>
-      <td style="padding:0.35rem 0.5rem;color:${isCurrentPlayer ? '#f59e0b' : '#4cc9f0'};font-weight:700;text-align:right">${e.score.toLocaleString()}</td>
-    </tr>`;
-  }).join('');
-
-  // New-best feedback (shown after leaderboard so it persists)
-  let newBestMsg = '';
-  if (submitResult) {
-    newBestMsg = submitResult.newBest === false
-      ? `<div style="margin-top:0.5rem;font-size:0.78rem;color:#94a3b8">Not a new high score — your best stands.</div>`
-      : `<div style="margin-top:0.5rem;font-size:0.78rem;color:#f59e0b;font-weight:bold">🏆 New personal best!</div>`;
-  }
-
-  const rankMsg = currentPlayer
-    ? (playerRank > 0
-        ? `<div style="margin-top:0.5rem;font-size:0.78rem;color:#f59e0b;font-weight:bold">You are ranked #${playerRank} all-time</div>`
-        : `<div style="margin-top:0.5rem;font-size:0.78rem;color:#94a3b8">Keep playing to reach the top 20!</div>`)
-    : '';
-
-  area.innerHTML = `
-    <table style="width:100%;border-collapse:collapse;margin-top:0.4rem">
-      <thead>
-        <tr style="opacity:0.5;text-transform:uppercase;border-bottom:1px solid rgba(255,255,255,0.14)">
-          <th style="padding:0.35rem 0.5rem;text-align:left;font-weight:normal">#</th>
-          <th style="padding:0.35rem 0.5rem;text-align:left;font-weight:normal">Player</th>
-          <th style="padding:0.35rem 0.5rem;text-align:right;font-weight:normal">Score</th>
-        </tr>
-      </thead>
-      <tbody>${rows}</tbody>
-    </table>${newBestMsg}${rankMsg}`;
 }
 
 /* ── Alert helper (reuse existing modal) ───────────────────────── */
@@ -6140,109 +6017,6 @@ export function stopHexacore() {
   restoreDefaultTitle();
 }
 
-/* ── Standalone Hexacore Leaderboard Modal (window.hxLbModal) ───── */
-(function () {
-  let modal = null;
-
-  function buildModal() {
-    modal = document.createElement('div');
-    modal.id = 'hx-lb-standalone-modal';
-    modal.style.cssText = `
-      position:fixed;inset:0;z-index:9998;display:flex;align-items:center;
-      justify-content:center;background:rgba(0,0,0,0.75);
-    `;
-    modal.innerHTML = `
-      <div id="hx-lb-standalone-box" style="
-        position:relative;min-width:280px;max-width:400px;width:90%;max-height:80vh;
-        overflow-y:auto;padding:1.75rem 1.5rem 1.5rem;border-radius:14px;
-        background:linear-gradient(135deg,rgba(10,10,25,0.97),rgba(20,5,35,0.97));
-        border:2px solid rgba(76,201,240,0.6);
-        box-shadow:0 0 30px rgba(76,201,240,0.4),0 12px 30px rgba(0,0,0,0.7);
-        color:#f1f5f9;font-family:'Black Han Sans',sans-serif;font-size:clamp(0.75rem,1.4vw,1rem);
-        font-weight:400;letter-spacing:0.15em;text-transform:uppercase;text-align:center;
-      ">
-        <button id="hx-lb-standalone-close" style="
-          position:absolute;top:0.6rem;right:0.75rem;background:none;border:none;
-          color:#94a3b8;font-size:1.2rem;cursor:pointer;line-height:1;
-        " aria-label="Close">✕</button>
-        <p style="margin:0 0 0.25rem;font-size:1rem;letter-spacing:0.08em;color:#4cc9f0;">
-          🏆 HEXACORE LEADERBOARD
-        </p>
-        <div id="hx-lb-standalone-area" style="margin-top:0.75rem;font-size:0.85rem;">Loading…</div>
-        <p style="margin:0.75rem 0 0;font-size:0.6rem;opacity:0.4;letter-spacing:0.05em;">
-          CLICK OUTSIDE OR ✕ TO CLOSE
-        </p>
-      </div>
-    `;
-    document.body.appendChild(modal);
-
-    document.getElementById('hx-lb-standalone-close').addEventListener('click', close);
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) close();
-    });
-  }
-
-  // Register Escape handler once, not inside buildModal
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && modal && modal.style.display !== 'none') close();
-  });
-
-  async function open() {
-    if (!modal) buildModal();
-    modal.style.display = 'flex';
-    document.getElementById('hx-lb-standalone-area').textContent = 'Loading…';
-
-    const result = await fetchLeaderboard(HX_LEADERBOARD_ID, 'hexacore');
-    const area = document.getElementById('hx-lb-standalone-area');
-    if (!area) return;
-
-    if (!result.configured || result.entries.length === 0) {
-      area.textContent = 'No leaderboard entries yet.';
-      return;
-    }
-
-    const currentPlayer = await getPlayerName();
-    const entries = result.entries.slice(0, 20);
-    let playerRank = -1;
-
-    const rows = entries.map((e, i) => {
-      const isCurrentPlayer = currentPlayer && e.player_name === currentPlayer;
-      if (isCurrentPlayer) playerRank = i + 1;
-      const rowStyle = isCurrentPlayer ? 'color:#f59e0b;font-weight:bold' : '';
-      return `
-        <tr class="hx-lb-row" style="${rowStyle}">
-          <td style="padding:0.35rem 0.5rem;opacity:0.5;width:2rem">${i + 1}</td>
-          <td class="hx-lb-player-name" style="padding:0.35rem 0.5rem">${escapeHtml(e.player_name || 'Anonymous')}</td>
-          <td style="padding:0.35rem 0.5rem;color:${isCurrentPlayer ? '#f59e0b' : '#4cc9f0'};font-weight:700;text-align:right">${e.score.toLocaleString()}</td>
-        </tr>`;
-    }).join('');
-
-    const rankMsg = currentPlayer
-      ? (playerRank > 0
-          ? `<div style="margin-top:0.5rem;font-size:0.78rem;color:#f59e0b;font-weight:bold">You are ranked #${playerRank} all-time</div>`
-          : `<div style="margin-top:0.5rem;font-size:0.78rem;color:#94a3b8">Keep playing to reach the top 20!</div>`)
-      : '';
-
-    area.innerHTML = `
-      <table style="width:100%;border-collapse:collapse;margin-top:0.4rem">
-        <thead>
-          <tr style="opacity:0.5;text-transform:uppercase;border-bottom:1px solid rgba(255,255,255,0.14)">
-            <th style="padding:0.35rem 0.5rem;text-align:left;font-weight:normal">#</th>
-            <th style="padding:0.35rem 0.5rem;text-align:left;font-weight:normal">Player</th>
-            <th style="padding:0.35rem 0.5rem;text-align:right;font-weight:normal">Score</th>
-          </tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>${rankMsg}`;
-  }
-
-  function close() {
-    if (modal) modal.style.display = 'none';
-  }
-
-  window.hxLbModal = { open, close };
-})();
-
 /* ── Splash screen wiring (on module load) ─────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('splash-hexacore-play-btn')?.addEventListener('click', () => {
@@ -6334,7 +6108,6 @@ document.addEventListener('hx:start-mode', e => {
  * Refill tiles dropping in       | New tiles appearing per-column from above                    | ~0.15 s (light tile-drop thud)
  * Game over                      | triggerGameOver() / showGameOver() called                    | ~1.5–2 s (dramatic sting or thud)
  * Score milestone / high word    | Optional feedback for scoring above a threshold             | ~0.5 s (ascending chime)
- * Leaderboard score submitted    | handleSubmitScore() success path                             | ~0.5 s (fanfare or confirmation chime)
  * Intro animation completes      | End of animateGridIntro() when hxState.active = true         | ~0.3 s (soft ready ding)
  *
  * ───────────────────────────────────────────────────────────────── */

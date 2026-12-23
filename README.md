@@ -1,6 +1,6 @@
 # Anagramaton
 
-A daily word-chaining puzzle game. Build words by connecting adjacent tiles on a letter grid, rack up the highest score, and compete on a global daily leaderboard.
+A daily word-chaining puzzle game. Build words by connecting adjacent tiles on a letter grid and rack up the highest score.
 
 ---
 
@@ -23,13 +23,8 @@ Click the **HOW TO PLAY** button on the start screen (or the 🎮 icon in the se
 | `main.js` | Entry point — wires up all UI interactions |
 | `gameLogic.js` | Core word-validation and tile-chaining logic |
 | `scoreLogic.js` | Scoring formula (base points + reuse + length multipliers) |
-| `leaderboard.js` | Frontend helpers — player name prompt, score submission, leaderboard fetch |
-| `roundOverModal.js` | End-of-round results modal (VS board, leaderboard tab) |
+| `roundOverModal.js` | End-of-round results modal (Summary, Your 10, Board Top 10, Missed) |
 | `howToModal.js` | Multi-page "How to Play" modal |
-| `api/` | Serverless API routes (Vercel Functions) |
-| `api/daily.js` | `GET /api/daily` — returns today's `dailyId` |
-| `api/leaderboard.js` | `GET /api/leaderboard` — fetches top scores from Supabase |
-| `api/scores.js` | `POST /api/scores` — saves a player's score to Supabase |
 | `scripts/` | Local dev scripts (`npm run generate`) |
 
 

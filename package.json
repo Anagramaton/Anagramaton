@@ -15,9 +15,6 @@
     "generate:daily-boards:batch": "node scripts/generate-daily-boards.js --days=30",
     "clean-words": "node scripts/cleanWordLists.js"
   },
-  "dependencies": {
-    "@supabase/supabase-js": "^2.98.0"
-  },
   "devDependencies": {
     "vite": "^8.0.16"
   }

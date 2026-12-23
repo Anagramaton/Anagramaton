@@ -6,8 +6,7 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: {
-        main: './index.html',
-        player: './player.html'
+        main: './index.html'
       }
     }
   },

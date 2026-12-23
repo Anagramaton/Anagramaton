@@ -1,10 +1,8 @@
 // hexacoreSettings.js — Dedicated Hexacore Settings Menu
 
-import { openQuestsModal }       from './hexacoreQuests.js';
-import { openLeaderboardsModal } from './hexacoreLeaderboards.js';
-import { openProfileModal }      from './hexacoreProfile.js';
-import { getPlayerName }         from './leaderboard.js';
-import { getXPData }             from './hexacoreXP.js';
+import { openQuestsModal }  from './hexacoreQuests.js';
+import { openProfileModal } from './hexacoreProfile.js';
+import { getXPData }        from './hexacoreXP.js';
 
 /* ──────────────────────────────────────────────────────────────────
    Intercept the Anagramaton settings-btn click when hx-active.
@@ -139,30 +137,9 @@ import { getXPData }             from './hexacoreXP.js';
     });
   }
 
-  function renderLeaderboardsSection(panel) {
-    panel.innerHTML = `
-      <button class="hx-cfg-launch-btn" id="hx-cfg-lb-open">
-        <span>🏅</span> Open Full Leaderboards
-      </button>
-      <div class="hx-cfg-lb-preview">
-        <div class="hx-cfg-lb-tabs-info">
-          <div class="hx-cfg-lb-tab-item"><span>🏆</span><span>All-Time</span></div>
-          <div class="hx-cfg-lb-tab-item"><span>📅</span><span>Daily</span></div>
-          <div class="hx-cfg-lb-tab-item"><span>🗓</span><span>Weekly</span></div>
-          <div class="hx-cfg-lb-tab-item"><span>✨</span><span>XP Rank</span></div>
-        </div>
-        <p class="hx-cfg-preview-note">Submit your score at the end of each session to appear on global leaderboards. Set a name from Settings → Set Name to track your scores.</p>
-      </div>
-    `;
-    panel.querySelector('#hx-cfg-lb-open')?.addEventListener('click', () => {
-      $('hx-settings-modal')?.remove();
-      openLeaderboardsModal();
-    });
-  }
-
   function renderProfileSection(panel) {
     const playerName = (() => {
-      try { return getPlayerName() || ''; } catch (_) { return ''; }
+      try { return localStorage.getItem('anagramaton_player_name') || ''; } catch (_) { return ''; }
     })();
     const xpData = (() => {
       try { return getXPData(); } catch (_) { return { xp: 0, level: 1 }; }
@@ -180,17 +157,10 @@ import { getXPData }             from './hexacoreXP.js';
       <button class="hx-cfg-launch-btn" id="hx-cfg-profile-open">
         <span>👤</span> View Full Profile & Stats
       </button>
-      <button class="hx-cfg-secondary-btn" id="hx-cfg-name-btn">
-        <span>✏️</span> Change Player Name
-      </button>
     `;
     panel.querySelector('#hx-cfg-profile-open')?.addEventListener('click', () => {
       $('hx-settings-modal')?.remove();
       openProfileModal();
-    });
-    panel.querySelector('#hx-cfg-name-btn')?.addEventListener('click', () => {
-      $('hx-settings-modal')?.remove();
-      $('set-name-btn')?.click();
     });
   }
 
@@ -205,10 +175,9 @@ import { getXPData }             from './hexacoreXP.js';
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'hx-settings-title');
 
-    // Three tabs only: MODES · LEADERBOARDS · PROFILE
+    // Two tabs only: MODES · PROFILE
     const TABS = [
       { id: 'mode',         icon: '🎮', label: 'MODES'        },
-      { id: 'leaderboards', icon: '🏅', label: 'LEADERBOARDS' },
       { id: 'profile',      icon: '👤', label: 'PROFILE'      },
     ];
 
@@ -278,7 +247,6 @@ import { getXPData }             from './hexacoreXP.js';
 
       switch (tabId) {
         case 'mode':         renderModeSection(panel);         break;
-        case 'leaderboards': renderLeaderboardsSection(panel); break;
         case 'profile':      renderProfileSection(panel);      break;
       }
 

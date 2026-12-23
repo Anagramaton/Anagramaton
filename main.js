@@ -8,9 +8,8 @@ import { initMergedListPanel } from './mergedListPanel.js';
 import { reuseMultipliers, letterPoints, lengthMultipliers, anagramMultiplier } from './constants.js';
 import { buildBoardEntries, buildPool, solveExactNonBlocking } from './scoringAndSolver.js';
 import { isValidWord } from './gameLogic.js';
-import { submitScore, getPlayerName, promptPlayerName, promptSignOut, clearPlayerName } from './leaderboard.js';
 import { unlockAudioContext, preloadBuffers, playSound } from './audioEngine.js';
-import { stopHexacore, getHexacoreScore } from './hexacore.js';
+import { stopHexacore } from './hexacore.js';
 
 
 // ============================================================
@@ -112,31 +111,6 @@ function preferOsDarkOnFirstVisit() {
       if (themeIcon) themeIcon.textContent = '☀️';
       themeBtn.title = 'Switch to Light Mode';
     }
-  }
-}
-
-/** Updates the set-name button to show the player name (or fallback label). */
-function updateNameBtnText(btn, name) {
-  if (!btn) return;
-  const label = btn.querySelector('.setting-label');
-  if (label) {
-    label.textContent = name ? name.toUpperCase() : 'SET NAME';
-  } else {
-    btn.textContent = name ? `👤 ${name.toUpperCase()}` : '👤 SET NAME';
-  }
-}
-
-/** Updates the splash sign-up button state based on whether a player name is saved. */
-function updateSplashSignupBtn(btn, name) {
-  if (!btn) return;
-  if (name) {
-    btn.disabled = true;
-    btn.classList.add('splash-signup--signed-in');
-    btn.textContent = `✓ SIGNED IN AS ${name.toUpperCase()}`;
-  } else {
-    btn.disabled = false;
-    btn.classList.remove('splash-signup--signed-in');
-    btn.textContent = '✨ SIGN UP';
   }
 }
 
@@ -519,36 +493,6 @@ async function handleSubmitList() {
       hintsUsed:  gameState.hintsUsed,
     };
     localStorage.setItem(`anagramaton_daily_${gameState.dailyId}`, JSON.stringify(dailyResult));
-
-    // Submit score to leaderboard (fire-and-forget)
-    (async () => {
-      let playerName = await getPlayerName();
-      if (!playerName) {
-        await promptPlayerName();
-        playerName = await getPlayerName();
-        // Update set-name-btn text after name is set
-        const nameBtn = document.getElementById('set-name-btn');
-        updateNameBtnText(nameBtn, playerName);
-      }
-      if (playerName) {
-        await submitScore(gameState.dailyId, finalScore, words, gameState.hintsUsed || 0);
-      }
-    })();
-  }
-
-  if (gameState.mode === 'unlimited') {
-    (async () => {
-      let playerName = await getPlayerName();
-      if (!playerName) {
-        await promptPlayerName();
-        playerName = await getPlayerName();
-        const nameBtn = document.getElementById('set-name-btn');
-        updateNameBtnText(nameBtn, playerName);
-      }
-      if (playerName) {
-        await submitScore('unlimited', finalScore, words, 0, 'unlimited');
-      }
-    })();
   }
 }
 
@@ -562,7 +506,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   // ============================
   const splashScreen   = document.getElementById('splash-screen');
   const splashPlayBtn  = document.getElementById('splash-play-btn');
-  const splashSignupBtn = document.getElementById('splash-signup-btn');
 
   const VISITED_KEY = 'anagramaton_visited';
   const isFirstVisit = !localStorage.getItem(VISITED_KEY);
@@ -614,28 +557,6 @@ window.addEventListener('grid:ready', () => {
     });
   }
 
-  // SIGN UP button on splash screen
-  if (splashSignupBtn) {
-    // Reflect current sign-in state immediately
-    getPlayerName().then(name => updateSplashSignupBtn(splashSignupBtn, name));
-
-    splashSignupBtn.addEventListener('click', async () => {
-      if (!audioUnlocked) {
-        audioUnlocked = true;
-        unlockAudioContext();
-        audioReadyPromise = preloadBuffers();
-      }
-      playSound('sfxUnlock');
-      await promptPlayerName();
-      const saved = await getPlayerName();
-      const nameBtn = document.getElementById('set-name-btn');
-      updateNameBtnText(nameBtn, saved);
-      updateSplashSignupBtn(splashSignupBtn, saved);
-      // Hide splash and open how-to on first visit
-      splashScreen?.classList.add('hidden');
-      openHowtoIfFirstVisit(300);
-    });
-  }
   // ============================
 
   applySavedTheme();
@@ -661,19 +582,6 @@ window.addEventListener('grid:ready', () => {
     }
   });
 
-  const lbBtn = document.getElementById('lb-open-btn');
-  if (lbBtn) {
-    lbBtn.addEventListener('click', () => {
-      settingsMenu.hidden = true;
-      settingsWrap.classList.remove('menu-open');
-      if (document.body.classList.contains('hx-active')) {
-        window.hxLbModal?.open();
-      } else {
-        window.lbModal?.open();
-      }
-    });
-  }
-
   // ============================
   // HOME BUTTON
   // ============================
@@ -683,45 +591,10 @@ window.addEventListener('grid:ready', () => {
       settingsMenu.hidden = true;
       settingsWrap.classList.remove('menu-open');
       if (document.body.classList.contains('hx-active')) {
-        // Submit current score to leaderboard on intentional exit (fire-and-forget)
-        const playerName = await getPlayerName();
-        const currentScore = getHexacoreScore();
-        if (playerName && currentScore > 0) {
-          submitScore('hexacore', currentScore, [], 0, 'hexacore').catch(() => {});
-        }
         stopHexacore();
         await initializeGrid().catch(() => {});
       }
       document.getElementById('splash-screen')?.classList.remove('hidden');
-    });
-  }
-
-  // ============================
-  // SET NAME BUTTON
-  // ============================
-  const setNameBtn = document.getElementById('set-name-btn');
-  if (setNameBtn) {
-    getPlayerName().then(existingName => updateNameBtnText(setNameBtn, existingName));
-
-    setNameBtn.addEventListener('click', async () => {
-      settingsMenu.hidden = true;
-      settingsWrap.classList.remove('menu-open');
-
-      const currentName = await getPlayerName();
-      if (currentName) {
-        // Player already signed in — show sign-out modal
-        const confirmedSignOut = await promptSignOut();
-        if (confirmedSignOut) {
-          updateNameBtnText(setNameBtn, null);
-          updateSplashSignupBtn(document.getElementById('splash-signup-btn'), null);
-        }
-      } else {
-        // No name yet — let player sign up
-        await promptPlayerName();
-        const saved = await getPlayerName();
-        updateNameBtnText(setNameBtn, saved);
-        updateSplashSignupBtn(document.getElementById('splash-signup-btn'), saved);
-      }
     });
   }
 

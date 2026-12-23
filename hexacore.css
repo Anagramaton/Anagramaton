@@ -3248,7 +3248,7 @@ body[data-theme="dark"].hx-active :is(#game-title, #game-title-mirror) .hx-title
 
 
 /* ================================================================
-   Progression System — XP, Quests, Leaderboards, Mode Select,
+   Progression System — XP, Quests, Mode Select,
    Campaign, Profile, Tier Challenges
    ================================================================ */
 
@@ -3593,129 +3593,6 @@ body[data-theme="dark"].hx-active :is(#game-title, #game-title-mirror) .hx-title
 .hx-quest-toast.hx-quest-toast-visible {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
-}
-
-/* ── Leaderboards Modal ──────────────────────────────────────────── */
-#hx-leaderboards-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 1800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0,0,0,0.65);
-}
-
-#hx-leaderboards-box {
-  background:
-    radial-gradient(ellipse at top, rgba(76, 201, 240, 0.08), transparent 60%),
-    linear-gradient(135deg, rgba(15,15,30,0.98), rgba(25,10,40,0.97));
-  border: 1.5px solid rgba(76,201,240,0.45);
-  border-radius: 20px;
-  width: min(580px, 96vw);
-  max-height: 88vh;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  box-shadow:
-    0 0 50px rgba(76,201,240,0.18),
-    0 20px 60px rgba(0,0,0,0.75),
-    inset 0 1px 0 rgba(255,255,255,0.08);
-  font-family: var(--hx-ui-font-family);
-  font-size: var(--hx-ui-font-size);
-  font-weight: var(--hx-ui-font-weight);
-  letter-spacing: var(--hx-ui-letter-spacing);
-  text-transform: uppercase;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  position: relative;
-}
-
-#hx-leaderboards-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.9rem 1.2rem;
-  border-bottom: 1px solid rgba(255,255,255,0.1);
-}
-
-#hx-leaderboards-title {
-  font-size: var(--hx-ui-font-size);
-  font-weight: var(--hx-ui-font-weight);
-  letter-spacing: var(--hx-ui-letter-spacing);
-  color: #f1f5f9;
-  text-transform: uppercase;
-}
-
-#hx-leaderboards-close {
-  background: none;
-  border: none;
-  color: rgba(255,255,255,0.5);
-  font-size: 1.1rem;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
-}
-#hx-leaderboards-close:hover { background: rgba(255,255,255,0.1); }
-
-.hx-lb-tabs {
-  display: flex;
-  gap: 0;
-  border-bottom: 1px solid rgba(255,255,255,0.1);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.hx-lb-tabs::-webkit-scrollbar { display: none; }
-
-.hx-lb-tab {
-  flex: 1;
-  padding: 0.55rem 0.5rem;
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  color: rgba(255,255,255,0.45);
-  font-family: var(--hx-ui-font-family);
-  font-size: var(--hx-ui-font-size);
-  font-weight: var(--hx-ui-font-weight);
-  letter-spacing: var(--hx-ui-letter-spacing);
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s;
-  white-space: nowrap;
-}
-
-.hx-lb-tab.hx-lb-tab-active {
-  color: #4cc9f0;
-  border-bottom-color: #4cc9f0;
-}
-
-.hx-lb-tab:hover { color: rgba(255,255,255,0.7); }
-
-#hx-leaderboards-content {
-  overflow-y: auto;
-  overflow-x: hidden;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  padding: 0.8rem 1rem;
-  flex: 1;
-  font-size: var(--hx-ui-font-size);
-  font-weight: var(--hx-ui-font-weight);
-  letter-spacing: var(--hx-ui-letter-spacing);
-  color: #e2e8f0;
-}
-
-/* Leaderboard table row dividers */
-.hx-lb-row td {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  padding: 0.45rem 0.5rem;
-}
-.hx-lb-row:last-child td {
-  border-bottom: none;
-}
-
-/* Preserve original player name casing */
-.hx-lb-player-name {
-  text-transform: none;
 }
 
 /* ── Mode Select Modal ───────────────────────────────────────────── */
@@ -4918,40 +4795,7 @@ body[data-theme="dark"].hx-active :is(#game-title, #game-title-mirror) .hx-title
   border-color: rgba(76, 201, 240, 0.6);
 }
 
-.hx-cfg-secondary-btn {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  width: 100%;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-  color: rgba(196, 181, 253, 0.75);
-  font-family: var(--hx-ui-font-family);
-  font-size: var(--hx-ui-font-size);
-  font-weight: var(--hx-ui-font-weight);
-  letter-spacing: var(--hx-ui-letter-spacing);
-  text-transform: uppercase;
-  cursor: pointer;
-  padding: 0.65rem 1rem;
-  margin-bottom: 0.6rem;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-.hx-cfg-secondary-btn:hover {
-  background: rgba(168, 85, 247, 0.1);
-  border-color: rgba(168, 85, 247, 0.4);
-  color: #c084fc;
-}
-
 /* ── Preview / info boxes ────────────────────────────────────────── */
-.hx-cfg-preview-note {
-  font-size: 1.5rem;
-  color: rgba(196, 181, 253, 0.58);
-  line-height: 1.55;
-  margin: 0 0 0.75rem;
-  text-transform: none;
-}
-
 .hx-cfg-quest-tips {
   padding-left: 1.1rem;
   margin: 0;
@@ -4965,31 +4809,6 @@ body[data-theme="dark"].hx-active :is(#game-title, #game-title-mirror) .hx-title
   line-height: 1.45;
   text-transform: none;
 }
-
-/* ── Leaderboard tab-info row ────────────────────────────────────── */
-.hx-cfg-lb-tabs-info {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.5rem;
-  margin-bottom: 0.8rem;
-}
-.hx-cfg-lb-tab-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 7px;
-  padding: 0.55rem 0.3rem;
-  font-family: var(--hx-ui-font-family);
-  font-size: var(--hx-ui-font-size);
-  font-weight: var(--hx-ui-font-weight);
-  color: rgba(196, 181, 253, 0.7);
-  letter-spacing: var(--hx-ui-letter-spacing);
-  text-transform: uppercase;
-}
-.hx-cfg-lb-tab-item span:first-child { font-size: 1.1rem; }
 
 /* ── Profile quick view ──────────────────────────────────────────── */
 .hx-cfg-profile-quick {
@@ -5071,10 +4890,6 @@ body[data-theme="dark"].hx-active :is(#game-title, #game-title-mirror) .hx-title
     width: min(580px, 96vw);
     height: min(760px, 94vh);
   }
-  #hx-leaderboards-box {
-    width: min(460px, 96vw);
-    max-height: 86vh;
-  }
 }
 
 /* ── Small tablet (600–768 px) ──────────────────────────────── */
@@ -5119,15 +4934,11 @@ body[data-theme="dark"].hx-active :is(#game-title, #game-title-mirror) .hx-title
     font-size: 1.4rem;
   }
   .hx-cfg-section-desc,
-  .hx-cfg-preview-note,
   .hx-cfg-quest-tips li,
   .hx-cfg-howto-card p,
   .hx-cfg-tile-desc,
   .hx-cfg-mode-desc {
     font-size: 1.1rem;
-  }
-  .hx-cfg-lb-tabs-info {
-    grid-template-columns: repeat(2, 1fr);
   }
 }
 
@@ -5148,24 +4959,12 @@ body[data-theme="dark"].hx-active :is(#game-title, #game-title-mirror) .hx-title
     overscroll-behavior: contain;
     touch-action: pan-y;
   }
-  #hx-leaderboards-modal {
-    align-items: flex-end;
-    padding: 0;
-  }
-  #hx-leaderboards-box {
-    width: 100%;
-    border-radius: 14px 14px 0 0;
-    max-height: 84vh;
-  }
 }
 
 /* ── Mobile (≤430 px) ───────────────────────────────────────────── */
 @media (max-width: 430px) {
   #hx-settings-box {
     height: min(820px, 96dvh);
-  }
-  #hx-leaderboards-box {
-    max-height: 88dvh;
   }
 }
 
@@ -5177,9 +4976,6 @@ body[data-theme="dark"].hx-active :is(#game-title, #game-title-mirror) .hx-title
   }
   .hx-cfg-howto-highlights {
     grid-template-columns: 1fr;
-  }
-  .hx-cfg-lb-tabs-info {
-    grid-template-columns: repeat(2, 1fr);
   }
   #hx-settings-tabs {
     justify-content: flex-start;
@@ -5464,7 +5260,6 @@ body[data-theme="dark"].hx-active :is(#game-title, #game-title-mirror) .hx-title
   /* Desktop-quality modals get moderate blur */
   #hx-mode-select-box,
   #hx-quests-box,
-  #hx-leaderboards-box,
   #hx-profile-box,
   #hx-campaign-box {
     backdrop-filter: blur(14px);
@@ -5516,7 +5311,6 @@ body[data-theme="dark"].hx-active :is(#game-title, #game-title-mirror) .hx-title
   /* Minimal blur on modal backdrops for mobile performance */
   #hx-mode-select-box,
   #hx-quests-box,
-  #hx-leaderboards-box,
   #hx-profile-box,
   #hx-campaign-box {
     backdrop-filter: blur(8px);
