@@ -254,7 +254,7 @@ export function makeAnchorToucher(grid, placedSuffixes) {
 // Anchor-path templates (used to bootstrap an empty unlimited board)
 // ─────────────────────────────────────────────────────────────────────────────
 
-function pickWeighted(list, rng = Math.random) {
+export function pickWeighted(list, rng = Math.random) {
   const sum = list.reduce((s, x) => s + x.w, 0);
   if (sum <= 0) return list[0];
   let t = rng() * sum;

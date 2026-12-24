@@ -371,8 +371,14 @@ export function runSolverInBackground(boardEntries, POOL, { verbose = false } = 
 
         if (verbose) {
           const checkSum = best10.reduce((sum, x) => sum + x.score, 0);
+          const hubWords = new Set(gameState.hubWords || []); // this board's bootstrap hub (gridLogic.js), if it built one
           console.log('🏆 Board Top 10 (set-aware, EXACT - non-blocking):');
-          best10.forEach((x, i) => console.log(`${i + 1}. ${x.word.toUpperCase()} — ${Math.round(x.score)} pts`));
+          best10.forEach((x, i) => console.log(
+            `${i + 1}. ${x.word.toUpperCase()} — ${Math.round(x.score)} pts${hubWords.has(x.word.toUpperCase()) ? '  ⬅ hub' : ''}`
+          ));
+          if (hubWords.size) {
+            console.log(`🧷 Hub words in Top 10: ${best10.filter(x => hubWords.has(x.word.toUpperCase())).length}/${best10.length}`);
+          }
           console.log('🏅 Board Highest Score:', Math.round(finalTotal));
           console.log('🔎 per-word sum:', Math.round(checkSum), '== highest?', Math.round(checkSum) === Math.round(finalTotal));
         }

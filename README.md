@@ -28,6 +28,7 @@ Click the **HOW TO PLAY** button on the start screen (or the 🎮 icon in the se
 | `modalKit.js` | Shared modal behaviour (open / close / focus trap) and the How-To carousel, used by both How-To modals and the round-over modal |
 | `gridLogic.js` / `gridLogicPure.js` | Board generators — the browser's fallback generator / the Node generator behind the daily and unlimited board workflows |
 | `boardGenCommon.js` | Board-generation helpers both generators share (candidate words, placement scoring, anchor paths, fill steps) |
+| `suffixHub.js` | Unlimited-mode bootstrap for the browser generator: draws a suffix off the rotation deck and lays a "hub" of long words through its tiles (words that end in it or just contain it), sized by a random target score so the hub lands among the board's best words without dominating them |
 | `utils.js` | Shared helpers: seeded RNG, string hash, `escapeHtml`, date strings, localStorage JSON |
 | `scripts/` | Local dev scripts (`npm run generate`); `scripts/lib/common.mjs` holds the CLI helpers they share |
 

@@ -4,14 +4,13 @@ import suffixList from './suffixList.js';
 import phraseHints from './phraseHints.js';
 import { gameState } from './gameState.js';
 import { ADJ_DIRS, hexKey, getAllCoords, hexDistance } from './gridCoords.js';
-import { findPath } from './pathfinding.js';
 import { findPhrasePath, placePhrase, sanitizePhrase, phrasesSameLength } from './seedPhrases.js';
 import { placeOverlappingSuffixes } from './suffixSeeder.js';
+import { buildSuffixHub } from './suffixHub.js';
 import { computeAnagrams } from './anagrams.js';
 import { buildBoardEntries, buildPool, runSolverInBackground } from './scoringAndSolver.js';
 import { mkSeededRng } from './utils.js';
 import {
-  OVERLAP_PATH_OPTS,
   buildCandidates,
   createDailyRng,
   fillEmptyTiles,
@@ -189,6 +188,7 @@ function _generateBoard(gridRadius = DEFAULT_RADIUS, state = gameState) {
 
   const grid = {};
   placedWords.length = 0;
+  gameState.hubWords = [];   // bootstrap hub of THIS board (the solver log marks these words in the Top 10)
 
   const coords = getAllCoords(gridRadius);
   const maxTiles = coords.length;
@@ -228,7 +228,7 @@ function _generateBoard(gridRadius = DEFAULT_RADIUS, state = gameState) {
   const usedWords = new Set();
 
   const helpers = makeBoardHelpers(grid, placedWords);
-  const { countLongPlaced, hasConflict } = helpers;
+  const { countLongPlaced } = helpers;
 
   // ---------------------------------------------------------------------------
   // STEP 2) Overlapping suffix seeds
@@ -266,172 +266,40 @@ function _generateBoard(gridRadius = DEFAULT_RADIUS, state = gameState) {
 
   const tryStandardPlacementOrTemplate = makeStandardPlacer(grid, seededShuffle);
 
-    // Step 2b — Bootstrap anchor (unlimited only, when grid is empty)
+  // Step 2b — Bootstrap suffix hub (unlimited only, when grid is empty).
+  // Draws a suffix off the rotation deck and lays a few long words through its tiles — words that end in it or just
+  // contain it — sized by a target score so the hub lands among the board's best words without crowding it (suffixHub.js).
   if (postLetters === 0 && gameState.mode !== 'daily') {
-    const rng = mkSeededRng(Date.now());
-    const occupied = new Set();
+    const hub = buildSuffixHub(
+      { longCandidates, coords, gridRadius, log: (msg) => DEBUG && console.info(msg) },
+      gameState // carries the suffix deck and the recently used hub words from board to board
+    );
 
-    // ── Suffix rotation deck ─────────────────────────────────────────────────
-    // Build the eligible suffix list (must have 2+ matching bootstrap words)
-    const eligibleSuffixes = suffixList
-      .map(suffix => {
-        const upper = suffix.toUpperCase();
-        const pool = longCandidates.filter(w => !usedWords.has(w) && w.endsWith(upper));
-        return { suffix: upper, pool };
-      })
-      .filter(s => s.pool.length >= 3);
-
-    // If the deck is empty or exhausted, reshuffle all eligible suffixes into it
-    if (!gameState.suffixDeck || gameState.suffixDeck.length === 0) {
-      gameState.suffixDeck = seededShuffle(eligibleSuffixes.map(s => s.suffix));
-      DEBUG && console.info(`🔀 Suffix deck reshuffled — ${gameState.suffixDeck.length} suffixes in rotation`);
-    }
-
-    // Draw the next suffix from the top of the deck
-    const selectedSuffix = gameState.suffixDeck.pop();
-    const selectedEntry = eligibleSuffixes.find(s => s.suffix === selectedSuffix);
-    let suffixPool = selectedEntry ? seededShuffle(selectedEntry.pool) : [];
-
-    DEBUG && console.info(`🎯 Bootstrap suffix: "${selectedSuffix}" — pool: ${suffixPool.length} words — ${gameState.suffixDeck.length} remaining in deck`);
-
-    // ── Fallback — no suffix with 2+ matches ────────────────────────────────
-    if (!selectedSuffix || suffixPool.length < 2) {
-      DEBUG && console.info(`⚠️ No suffix with 2+ matches — placing single anchor from full pool`);
-      const fallbackPool = seededShuffle(longCandidates).filter(w => !usedWords.has(w));
-      for (const word of fallbackPool) {
-        const result = tryStandardPlacementOrTemplate(word, coords, gridRadius, occupied, rng);
-        if (!result) continue;
-        const { path, viaTemplate } = result;
+    if (hub) {
+      hub.words.forEach(({ word, path, gain, score }, i) => {
         placeWordOnPath(grid, word, path);
-        if (viaTemplate) for (const step of path) occupied.add(step.key);
-        placedWords.push({ word, path, bootstrapAnchor: true, viaTemplate, mandatoryLong: true });
+        placedWords.push({
+          word, path, bootstrapAnchor: true, mandatoryLong: true, viaSuffix: hub.suffix, hub: true,
+        });
         usedWords.add(word);
-        break;
-      }
-      DEBUG && console.info(`✅ Bootstrap anchors placed: ${[...placedWords.filter(p => p.bootstrapAnchor).map(p => p.word)].join(', ')}`);
-      return;
-    }
-
-    // ── Place first anchor word ──────────────────────────────────────────────
-    let firstPath = null;
-    let firstWord = null;
-    let suffixTileKeys = null;
-
-    for (const word of suffixPool) {
-      const result = tryStandardPlacementOrTemplate(word, coords, gridRadius, occupied, rng);
-      if (!result) continue;
-
-      firstWord = word;
-      firstPath = result.path;
-
-      const suffixStart = word.length - selectedSuffix.length;
-      suffixTileKeys = new Set(firstPath.slice(suffixStart).map(t => t.key));
-
-      placeWordOnPath(grid, word, firstPath);
-      if (result.viaTemplate) for (const step of firstPath) occupied.add(step.key);
-
-      placedWords.push({
-        word,
-        path: firstPath,
-        bootstrapAnchor: true,
-        viaTemplate: result.viaTemplate,
-        mandatoryLong: true,
+        DEBUG && console.info(`🔵 Hub word ${i + 1}: "${word}" — +${Math.round(gain)} (worth ${Math.round(score)} in the hub)`);
       });
-      usedWords.add(word);
-      DEBUG && console.info(`🔵 Bootstrap anchor 1: "${word}" — suffix "${selectedSuffix}"`);
-      break;
-    }
-
-    if (!firstWord || !suffixTileKeys) {
-      DEBUG && console.info(`⚠️ Could not place first bootstrap anchor`);
-      return;
-    }
-
-    // ── Place second anchor word — must reuse the suffix tiles ───────────────
-    const remainingPool = suffixPool.filter(w => w !== firstWord && !usedWords.has(w));
-    let secondPlaced = false;
-
-    // ATTEMPT 1 — suffix portion lands on the exact same tiles
-    for (const word of remainingPool) {
-      for (const { q, r } of seededShuffle(coords).slice(0, PATH_TRIES)) {
-        const path = findPath(grid, word, q, r, 0, new Set(), gridRadius, OVERLAP_PATH_OPTS);
-        if (!path) continue;
-        if (hasConflict(path, word)) continue;
-
-        const suffixStart = word.length - selectedSuffix.length;
-        const thisSuffixKeys = new Set(path.slice(suffixStart).map(t => t.key));
-        const sharedSuffixTiles = [...thisSuffixKeys].filter(k => suffixTileKeys.has(k));
-        if (sharedSuffixTiles.length < selectedSuffix.length) continue;
-
-        placeWordOnPath(grid, word, path);
-        for (const step of path) occupied.add(step.key);
-        placedWords.push({ word, path, bootstrapAnchor: true, viaTemplate: false, mandatoryLong: true });
+      gameState.hubWords = hub.words.map((w) => w.word);
+      DEBUG && console.info(`✅ Bootstrap hub placed: ${gameState.hubWords.join(', ')} — scored ${Math.round(hub.total)} (target ${hub.target})`);
+    } else {
+      // No suffix could build a hub: one anchor from the full pool, then the normal steps carry on
+      DEBUG && console.info(`⚠️ No suffix hub could be built — placing a single anchor from the full pool`);
+      const rng = mkSeededRng(Date.now());
+      for (const word of seededShuffle(longCandidates)) {
+        const result = tryStandardPlacementOrTemplate(word, coords, gridRadius, new Set(), rng);
+        if (!result) continue;
+        placeWordOnPath(grid, word, result.path);
+        placedWords.push({ word, path: result.path, bootstrapAnchor: true, viaTemplate: result.viaTemplate, mandatoryLong: true });
         usedWords.add(word);
-        secondPlaced = true;
-        DEBUG && console.info(`🔵 Bootstrap anchor 2: "${word}" — shares suffix tiles with "${firstWord}"`);
+        DEBUG && console.info(`✅ Bootstrap anchor placed: ${word}`);
         break;
       }
-      if (secondPlaced) break;
     }
-
-    // ATTEMPT 2 — fallback: any bootstrap word containing the suffix string
-    // anywhere in the word, landing on the same suffix tiles
-    if (!secondPlaced) {
-      DEBUG && console.info(`⚠️ Attempt 1 failed — trying words containing "${selectedSuffix}" anywhere`);
-
-      const containsPool = seededShuffle(longCandidates).filter(w =>
-        !usedWords.has(w) &&
-        w.includes(selectedSuffix) &&
-        !suffixPool.includes(w)
-      );
-
-      for (const word of containsPool) {
-        const matchPositions = [];
-        let searchFrom = 0;
-        while (true) {
-          const pos = word.indexOf(selectedSuffix, searchFrom);
-          if (pos === -1) break;
-          matchPositions.push(pos);
-          searchFrom = pos + 1;
-        }
-
-        let placed = false;
-        for (const { q, r } of seededShuffle(coords).slice(0, PATH_TRIES)) {
-          const path = findPath(grid, word, q, r, 0, new Set(), gridRadius, OVERLAP_PATH_OPTS);
-          if (!path) continue;
-          if (hasConflict(path, word)) continue;
-
-          let suffixOverlapFound = false;
-          for (const pos of matchPositions) {
-            const thisSuffixKeys = new Set(
-              path.slice(pos, pos + selectedSuffix.length).map(t => t.key)
-            );
-            const shared = [...thisSuffixKeys].filter(k => suffixTileKeys.has(k));
-            if (shared.length === selectedSuffix.length) {
-              suffixOverlapFound = true;
-              break;
-            }
-          }
-          if (!suffixOverlapFound) continue;
-
-          placeWordOnPath(grid, word, path);
-          for (const step of path) occupied.add(step.key);
-          placedWords.push({ word, path, bootstrapAnchor: true, viaTemplate: false, mandatoryLong: true });
-          usedWords.add(word);
-          secondPlaced = true;
-          DEBUG && console.info(`🔵 Bootstrap anchor 2 (fallback): "${word}" — contains "${selectedSuffix}" landing on shared tiles`);
-          placed = true;
-          break;
-        }
-        if (placed) break;
-      }
-    }
-
-    if (!secondPlaced) {
-      DEBUG && console.info(`⚠️ Could not place second anchor — board continues with 1 anchor`);
-    }
-
-    DEBUG && console.info(`✅ Bootstrap anchors placed: ${[...placedWords.filter(p => p.bootstrapAnchor).map(p => p.word)].join(', ')}`);
   }
   // ---------------------------------------------------------------------------
   // STEP 3) Long words via suffix anchors

@@ -112,22 +112,41 @@ export function recomputeAllWordScores(wordEntries) {
   }
 
   // Score each word with reuse-aware tile multipliers
-  return wordEntries.map(entry => {
-    const letters = (entry.tiles || []).map(t => String(t.letter || '').toUpperCase());
-    let base = 0;
+  return wordEntries.map(entry => scoreEntry(entry, tile =>
+    (totalUseByTile.get(tile) || 0) + (gameState.preReuseKeys?.has(tile.key) ? 1 : 0)
+  ));
+}
 
-    for (const tile of entry.tiles || []) {
-      const letter = String(tile.letter || '').toUpperCase();
-      const face = letterPoints[letter] || 1;
-      const uses = totalUseByTile.get(tile) || 0;
-      const preReuse = gameState.preReuseKeys?.has(tile.key) ? 1 : 0;
-      const effectiveUses = uses + preReuse;
-      const tileMult = reuseMultipliers[effectiveUses] || (effectiveUses >= 3 ? reuseMultipliers[3] : 1);
-      base += face * tileMult;
+// Reuse-aware score of one word: each tile's face value × its reuse multiplier, then the word's length / anagram
+// multiplier. usesOf(tile) = how many words use that tile (plus any free pre-reuse).
+function scoreEntry(entry, usesOf) {
+  const letters = (entry.tiles || []).map(t => String(t.letter || '').toUpperCase());
+  let base = 0;
+
+  for (const tile of entry.tiles || []) {
+    const letter = String(tile.letter || '').toUpperCase();
+    const face = letterPoints[letter] || 1;
+    const effectiveUses = usesOf(tile);
+    const tileMult = reuseMultipliers[effectiveUses] || (effectiveUses >= 3 ? reuseMultipliers[3] : 1);
+    base += face * tileMult;
+  }
+
+  return base * wordMultiplier(letters.join(''));
+}
+
+/**
+ * Pure twin of recomputeAllWordScores for the board generators: the same per-word formula, but tile use is counted
+ * by tile.key and nothing touches the DOM, gameState or the pre-reuse tiles.
+ * entries: [{ word, tiles: [{ key, letter }] }] (buildBoardEntries output). Returns one score per entry.
+ */
+export function scoreWordSet(entries) {
+  const uses = new Map();
+  for (const entry of entries) {
+    for (const key of new Set((entry.tiles || []).map(t => t.key))) {
+      uses.set(key, (uses.get(key) || 0) + 1);
     }
-
-    return base * wordMultiplier(letters.join(''));
-  });
+  }
+  return entries.map(entry => scoreEntry(entry, tile => uses.get(tile.key) || 0));
 }
 
 export function computeBoardWordScores(wordsLike) {
