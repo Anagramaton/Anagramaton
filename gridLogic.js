@@ -6,7 +6,7 @@ import { gameState } from './gameState.js';
 import { ADJ_DIRS, hexKey, getAllCoords, hexDistance } from './gridCoords.js';
 import { findPhrasePath, placePhrase, sanitizePhrase, phrasesSameLength } from './seedPhrases.js';
 import { placeOverlappingSuffixes } from './suffixSeeder.js';
-import { buildSuffixHub } from './suffixHub.js';
+import { buildSuffixHubs } from './suffixHub.js';
 import { computeAnagrams } from './anagrams.js';
 import { buildBoardEntries, buildPool, runSolverInBackground } from './scoringAndSolver.js';
 import { mkSeededRng } from './utils.js';
@@ -188,7 +188,8 @@ function _generateBoard(gridRadius = DEFAULT_RADIUS, state = gameState) {
 
   const grid = {};
   placedWords.length = 0;
-  gameState.hubWords = [];   // bootstrap hub of THIS board (the solver log marks these words in the Top 10)
+  gameState.hubWords = [];     // bootstrap hub words of THIS board (the solver log marks these words in the Top 10)
+  gameState.hubSuffixes = {};  // ...and which hub's suffix each one belongs to: { WORD: 'SUFFIX' }
 
   const coords = getAllCoords(gridRadius);
   const maxTiles = coords.length;
@@ -266,26 +267,30 @@ function _generateBoard(gridRadius = DEFAULT_RADIUS, state = gameState) {
 
   const tryStandardPlacementOrTemplate = makeStandardPlacer(grid, seededShuffle);
 
-  // Step 2b — Bootstrap suffix hub (unlimited only, when grid is empty).
-  // Draws a suffix off the rotation deck and lays a few long words through its tiles — words that end in it or just
-  // contain it — sized by a target score so the hub lands among the board's best words without crowding it (suffixHub.js).
+  // Step 2b — Bootstrap suffix hubs (unlimited only, when grid is empty).
+  // Places two unrelated suffixes off the rotation deck and lays a few long words through each one's tiles — words that
+  // end in the suffix or just contain it. One target score is split between the two hubs, so together they land among
+  // the board's best words without either suffix crowding it out (suffixHub.js).
   if (postLetters === 0 && gameState.mode !== 'daily') {
-    const hub = buildSuffixHub(
+    const hubs = buildSuffixHubs(
       { longCandidates, coords, gridRadius, log: (msg) => DEBUG && console.info(msg) },
       gameState // carries the suffix deck and the recently used hub words from board to board
     );
 
-    if (hub) {
-      hub.words.forEach(({ word, path, gain, score }, i) => {
-        placeWordOnPath(grid, word, path);
-        placedWords.push({
-          word, path, bootstrapAnchor: true, mandatoryLong: true, viaSuffix: hub.suffix, hub: true,
+    if (hubs.length) {
+      for (const hub of hubs) {
+        hub.words.forEach(({ word, path, gain, score }, i) => {
+          placeWordOnPath(grid, word, path);
+          placedWords.push({
+            word, path, bootstrapAnchor: true, mandatoryLong: true, viaSuffix: hub.suffix, hub: true,
+          });
+          usedWords.add(word);
+          gameState.hubWords.push(word);
+          gameState.hubSuffixes[word] = hub.suffix;
+          DEBUG && console.info(`🔵 Hub "${hub.suffix}" word ${i + 1}: "${word}" — +${Math.round(gain)} (worth ${Math.round(score)} in the hub)`);
         });
-        usedWords.add(word);
-        DEBUG && console.info(`🔵 Hub word ${i + 1}: "${word}" — +${Math.round(gain)} (worth ${Math.round(score)} in the hub)`);
-      });
-      gameState.hubWords = hub.words.map((w) => w.word);
-      DEBUG && console.info(`✅ Bootstrap hub placed: ${gameState.hubWords.join(', ')} — scored ${Math.round(hub.total)} (target ${hub.target})`);
+        DEBUG && console.info(`✅ Bootstrap hub "${hub.suffix}" placed: ${hub.words.map((w) => w.word).join(', ')} — scored ${Math.round(hub.total)} (target ${hub.target})`);
+      }
     } else {
       // No suffix could build a hub: one anchor from the full pool, then the normal steps carry on
       DEBUG && console.info(`⚠️ No suffix hub could be built — placing a single anchor from the full pool`);

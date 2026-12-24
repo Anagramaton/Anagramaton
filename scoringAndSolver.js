@@ -371,13 +371,18 @@ export function runSolverInBackground(boardEntries, POOL, { verbose = false } = 
 
         if (verbose) {
           const checkSum = best10.reduce((sum, x) => sum + x.score, 0);
-          const hubWords = new Set(gameState.hubWords || []); // this board's bootstrap hub (gridLogic.js), if it built one
+          const hubWords = new Set(gameState.hubWords || []); // this board's bootstrap hub words (gridLogic.js), if it built any
+          const hubSuffix = gameState.hubSuffixes || {};      // ...and the suffix of the hub each one belongs to
           console.log('🏆 Board Top 10 (set-aware, EXACT - non-blocking):');
           best10.forEach((x, i) => console.log(
-            `${i + 1}. ${x.word.toUpperCase()} — ${Math.round(x.score)} pts${hubWords.has(x.word.toUpperCase()) ? '  ⬅ hub' : ''}`
+            `${i + 1}. ${x.word.toUpperCase()} — ${Math.round(x.score)} pts${hubWords.has(x.word.toUpperCase()) ? `  ⬅ hub ${hubSuffix[x.word.toUpperCase()] ?? ''}` : ''}`
           ));
           if (hubWords.size) {
-            console.log(`🧷 Hub words in Top 10: ${best10.filter(x => hubWords.has(x.word.toUpperCase())).length}/${best10.length}`);
+            const hubTop = best10.filter(x => hubWords.has(x.word.toUpperCase()));
+            const perHub = {};
+            for (const x of hubTop) perHub[hubSuffix[x.word.toUpperCase()]] = (perHub[hubSuffix[x.word.toUpperCase()]] || 0) + 1;
+            const split = Object.entries(perHub).map(([suffix, n]) => `${suffix} ${n}`).join(', ');
+            console.log(`🧷 Hub words in Top 10: ${hubTop.length}/${best10.length}${split ? ` (${split})` : ''}`);
           }
           console.log('🏅 Board Highest Score:', Math.round(finalTotal));
           console.log('🔎 per-word sum:', Math.round(checkSum), '== highest?', Math.round(checkSum) === Math.round(finalTotal));
