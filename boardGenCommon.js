@@ -14,6 +14,7 @@ import { findPath } from './pathfinding.js';
 import { countOverlap } from './overlapUtils.js';
 import { wordMultiplier } from './scoreLogic.js';
 import { isoDateUTC, mkSeededRng, shuffledArray } from './utils.js';
+import blockedWords from './blockedWords.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Daily seed + deterministic shuffling
@@ -98,11 +99,14 @@ const MIN_FRIENDLY_LEN = 4;
 const LONG_MIN = 9;
 const LONG_MAX = 14;
 
+/** Obscure words (blockedWords.js): they stay in the dictionary, so players can still type them, but are never placed on a board. */
+const BLOCKED_WORDS = new Set(blockedWords.map((w) => w.toUpperCase()));
+
 export const isLong = (w) => w.length >= LONG_MIN && w.length <= LONG_MAX;
 
 /**
- * Words a generator may place: letters only, 4..max length, no lab-coat vocabulary — shuffled, then
- * sorted longest-first. longCandidates is the 9–14 letter subset.
+ * Words a generator may place: letters only, 4..max length, no lab-coat vocabulary (TECHY_RE) and nothing on the
+ * blockedWords.js list — shuffled, then sorted longest-first. longCandidates is the 9–14 letter subset.
  */
 export function buildCandidates(wordList, gridRadius, shuffle) {
   const maxFriendlyLen = Math.min(14, Math.floor(3.5 * gridRadius + 1));
@@ -111,6 +115,7 @@ export function buildCandidates(wordList, gridRadius, shuffle) {
     if (w.length < MIN_FRIENDLY_LEN || w.length > maxFriendlyLen) return false;
     if (!/^[A-Za-z]+$/.test(w)) return false;
     if (TECHY_RE.test(w)) return false;
+    if (BLOCKED_WORDS.has(w)) return false;
     return true;
   }
 
