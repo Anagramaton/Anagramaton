@@ -372,20 +372,23 @@ body[data-theme="dark"] #score-display {
    Game screen layout
    -----------------------------------------
    #game-container is one grid holding the whole play surface:
-   top bar → board → live readouts, all in normal flow. The board gets whatever
-   room the bar and readouts leave, so nothing can sit on top of it and the
-   screen always fits the viewport.
-   On short landscape screens the bar and readouts move to a column beside the
-   board instead (see the media query at the end of this block).
-   Hexacore keeps its own fixed HUD, so the grid only applies outside it.
-   ========================================= */
-:root {
-  --hud-top:    clamp(8px, 2.4vh, 24px);   /* above the top bar */
-  --hud-bottom: clamp(8px, 2vh, 20px);     /* below the score */
-  --hud-gap:    clamp(4px, 1vh, 10px);     /* between the top bar and the board */
-  --hud-gutter: clamp(8px, 2vw, 20px);     /* side breathing room for the bar and the word */
-}
+   top bar → board → live readouts, all in normal flow, so nothing can sit on
+   top of the board.
 
+   The whole stack is built from ONE length, --play-u: the board and every HUD
+   size (buttons, type, margins) are multiples of it, so they always scale
+   together. --play-u is the largest unit that
+     • fits the window, so a small window (or zooming IN) shrinks the whole stack
+       to fit, instead of squeezing the board between fixed-size buttons, and
+     • stays under a cap in CSS px, so zooming OUT shrinks the whole stack like any
+       page, instead of the board stretching to fill the bigger screen while the
+       buttons shrink.
+   The stack is centred in the window.
+
+   On touch phones held sideways the bar and readouts move to a column beside the
+   board instead (see the media query at the end of this block).
+   Hexacore keeps its own fixed HUD, so none of this applies while it is active.
+   ========================================= */
 #hex-grid { touch-action: none; }
 #game-container {
   flex: 1;
@@ -396,15 +399,44 @@ body[data-theme="dark"] #score-display {
   z-index: 2;
 }
 body:not(.hx-active) #game-container {
+  /* The stack, in units of --play-u. Unitless on purpose: they feed the fit
+     calculation below as well as the sizes of the rows themselves. */
+  --n-board-w:  24;     /* board width; also the width of the whole stack */
+  --n-board-h:  21.6;   /* board height (the tile cluster is ~1.11 times wider than tall) */
+  --n-top:      0.9;    /* above the top bar */
+  --n-bar:      1.75;   /* WORD · MENU · PHRASE buttons */
+  --n-gap:      0.45;   /* top bar → board */
+  --n-preview:  1.24;   /* word score preview */
+  --n-word:     1.35;   /* word builder */
+  --n-score:    1.95;   /* total score */
+  --n-bottom:   0.7;    /* below the score */
+
+  --play-u-cap: 27px;   /* a ~650px-wide board at 100% zoom */
+  --play-u: min(
+    100vw / var(--n-board-w),
+    100dvh / (var(--n-top) + var(--n-bar) + var(--n-gap) + var(--n-board-h) + var(--n-preview) + var(--n-word) + var(--n-score) + var(--n-bottom)),
+    var(--play-u-cap)
+  );
+
+  --hud-top:    calc(var(--play-u) * var(--n-top));
+  --hud-gap:    calc(var(--play-u) * var(--n-gap));
+  --hud-bottom: calc(var(--play-u) * var(--n-bottom));
+  --hud-gutter: calc(var(--play-u) * 0.5);                  /* side room for the bar and the word */
+  --hud-btn-h:  calc(var(--play-u) * var(--n-bar));
+
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: calc(var(--play-u) * var(--n-board-w));
+  /* The board row is a ceiling, not a demand: if a HUD row ever runs taller than its
+     budget (big phone type, a safe-area inset) the board gives way instead of overflowing. */
+  grid-template-rows: auto minmax(0, calc(var(--play-u) * var(--n-board-h))) auto auto auto;
   grid-template-areas:
     "bar"
     "board"
     "preview"
     "word"
     "score";
+  justify-content: center;
+  align-content: center;
   /* No stacking context here: the top bar must stay above the panel backdrop */
   position: static;
   z-index: auto;
@@ -421,10 +453,24 @@ body:not(.hx-active) #hex-grid {
   z-index: 2;          /* above the watermark title */
 }
 
-/* Short landscape screens (phones on their side, short desktop windows): stacking the bar
-   and readouts above and below the board would squeeze it, so they sit in a column beside it. */
-@media (orientation: landscape) and (max-height: 640px) {
+/* A touch screen's CSS px never change (there is no browser zoom to respond to), so on touch
+   the cap only has to stop the stack outgrowing a big tablet. */
+@media (pointer: coarse) {
+  body:not(.hx-active) #game-container { --play-u-cap: 40px; }
+}
+
+/* Touch phones held sideways: stacking the bar and readouts above and below the board
+   would leave it a small square in the middle of a wide screen, so they sit in a column
+   beside it and the board takes the full height.
+   Touch only (pointer: coarse) on purpose. A desktop window that is short — most often
+   because the browser is zoomed in — keeps the stacked layout and just scales it to fit,
+   so zooming never flips the screen around. */
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   body:not(.hx-active) #game-container {
+    /* Here the board simply fills what the column leaves, so the unit only sets the
+       column's type and spacing: from the screen's height, like a phone's own UI. */
+    --play-u: clamp(16px, 5.2vh, 22px);
+    --hud-btn-h: 44px;   /* a touch target */
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: auto minmax(0, 1fr) auto auto auto minmax(0, 1fr);
     grid-template-areas:
@@ -434,6 +480,8 @@ body:not(.hx-active) #hex-grid {
       "board word"
       "board score"
       "board .";
+    justify-content: stretch;
+    align-content: stretch;
   }
 }
 
@@ -974,17 +1022,18 @@ details#merged-words-details > summary {
 }
 
 /* Side Toggles — children of #top-btn-bar */
+/* Sizes here are multiples of --play-u (see "Game screen layout") so the bar scales with the board */
 .side-toggle {
   position: static;
-  padding: clamp(7px, 1.2vh, 11px) clamp(14px, 2.5vw, 26px);
+  padding: calc(var(--play-u) * 0.4) calc(var(--play-u) * 0.95);
   border: 1.5px solid rgba(255, 255, 255, 0.3);
   background: rgba(26, 26, 46, 0.88);
   color: #e2d9ff;
   cursor: pointer;
   height: auto;
-  min-height: 44px;
+  min-height: var(--hud-btn-h);
   width: auto;
-  min-width: 70px;
+  min-width: calc(var(--play-u) * 2.6);
   z-index: auto;
   display: flex;
   align-items: center;
@@ -1011,13 +1060,13 @@ details#merged-words-details > summary {
   line-height: 1;
   letter-spacing: 0.15em;
   margin: 0;
-  font-size: clamp(0.75rem, 1.4vw, 1rem);
+  font-size: calc(var(--play-u) * 0.62);
   font-family: 'Black Han Sans', sans-serif;
   font-weight: 400;
   text-transform: uppercase;
 }
 .right-toggle .vword {
-  font-size: clamp(0.7rem, 1.2vw, 0.9rem);
+  font-size: calc(var(--play-u) * 0.56);
   letter-spacing: 0.1em;
 }
 .side-toggle:hover  {
@@ -1220,7 +1269,7 @@ body[data-theme="dark"] .tile-point {
   white-space: nowrap;
 
   font-family: 'Black Han Sans', sans-serif;
-  font-size: clamp(1.1rem, 2.2vw, 1.6rem);
+  font-size: calc(var(--play-u) * 0.95);
   font-weight: 400;
   letter-spacing: 0.18em;
   color: #ffd700;
@@ -1241,7 +1290,7 @@ body[data-theme="dark"] .tile-point {
 #current-word-display {
   /* Natural font size. The box height is based on it (not on the live font-size), so the
      line stays put when fitCurrentWord() shrinks a long word. */
-  --word-fs: clamp(1.2rem, 2vw, 1.8rem);
+  --word-fs: calc(var(--play-u) * 1.08);
   grid-area: word;
   width: 0;               /* adds nothing to its column's width … */
   min-width: 100%;        /* … but fills it, which is the room the word has */
@@ -1269,6 +1318,7 @@ body[data-theme="dark"] .tile-point {
   display: block;
   text-align: center;
   white-space: nowrap;
+  line-height: 1.25;   /* fixed, so the row's height (--n-score) doesn't depend on the font's own metrics */
 
   clip-path: none;
   padding: 0;
@@ -1277,16 +1327,17 @@ body[data-theme="dark"] .tile-point {
   pointer-events: none;
   user-select: none;
 }
+/* (the fallback unit is for the rare .score-num outside #game-container) */
 .score-num {
   font-family: 'Black Han Sans', sans-serif;
-  font-size: clamp(1.6rem, 3.2vw, 2.6rem);
+  font-size: calc(var(--play-u, 27px) * 1.56);
   font-weight: 400;
   letter-spacing: 0.06em;
   color: var(--neon);
 }
 .score-pts {
   font-family: 'Black Han Sans', sans-serif;
-  font-size: clamp(0.75rem, 1.4vw, 1.1rem);
+  font-size: calc(var(--play-u, 27px) * 0.66);
   font-weight: 400;
   letter-spacing: 0.1em;
   color: var(--neon);
@@ -1295,33 +1346,6 @@ body[data-theme="dark"] .tile-point {
 body[data-theme="dark"] .score-num,
 body[data-theme="dark"] .score-pts {
   color: var(--neon);
-}
-
-/* Desktop (≥901px): roomier bar buttons */
-@media (min-width: 901px) {
-  .side-toggle {
-    padding: clamp(9px, 1.4vh, 13px) clamp(20px, 3vw, 32px);
-  }
-}
-
-/* Tablet breakpoint (641–900px) */
-@media (min-width: 641px) and (max-width: 900px) {
-  .side-toggle {
-    padding: 8px 16px;
-    font-size: 0.9rem;
-  }
-  #word-score-preview {
-    font-size: clamp(0.95rem, 1.9vw, 1.3rem);
-  }
-  #current-word-display {
-    --word-fs: clamp(1.1rem, 2.2vw, 1.6rem);
-  }
-  .score-num {
-    font-size: clamp(1.3rem, 2.6vw, 2.1rem);
-  }
-  .score-pts {
-    font-size: clamp(0.65rem, 1.2vw, 0.95rem);
-  }
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -1461,18 +1485,18 @@ body[data-theme="dark"] .score-pts {
   align-items: stretch;
 }
 #settings-btn {
-  font-size: clamp(0.75rem, 1.4vw, 1rem);
+  font-size: calc(var(--play-u) * 0.62);
   font-family: 'Black Han Sans', sans-serif;
   font-weight: 400;
   letter-spacing: 0.15em;
   text-transform: uppercase;
-  min-width: clamp(60px, 8vw, 90px);
-  min-height: 44px;
+  min-width: calc(var(--play-u) * 3.3);
+  min-height: var(--hud-btn-h);
   background: rgba(26, 26, 46, 0.88);
   color: #e2d9ff;
   border: 1.5px solid rgba(255, 255, 255, 0.3);
   border-radius: 0;
-  padding: clamp(7px, 1.2vh, 11px) clamp(12px, 2vw, 20px);
+  padding: calc(var(--play-u) * 0.4) calc(var(--play-u) * 0.75);
   cursor: pointer;
   /* Chamfered rectangle — full 8-corner cut */
   clip-path: polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px);
@@ -1542,7 +1566,6 @@ body[data-theme="dark"] .score-pts {
 }
 
 @media (max-width: 900px) {
-  #settings-btn  { font-size: clamp(0.65rem, 3vw, 0.85rem); padding: 6px 10px; }
   #settings-menu {
     flex-direction: column;
     gap: 4px;
