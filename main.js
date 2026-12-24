@@ -8,12 +8,13 @@ import { initMergedListPanel } from './mergedListPanel.js';
 import { letterPoints } from './constants.js';
 import { buildBoardEntries, buildPool, solveExactNonBlocking } from './scoringAndSolver.js';
 import { isValidWord } from './gameLogic.js';
-import { unlockAudioContext, preloadBuffers, playSound } from './audioEngine.js';
+import { unlockAudioContext, preloadBuffers, playSound, stopAllSounds } from './audioEngine.js';
 import { stopHexacore } from './hexacore.js';
 
 
 // ============================================================
-// AUDIO — simple <audio> tag system (no Web Audio API needed)
+// AUDIO — all playback lives in audioEngine.js (Web Audio). It loads the sounds when the page is idle and
+// unlocks itself on the first tap; the calls below just make sure that has happened by the time PLAY is pressed.
 // ============================================================
 let audioUnlocked = false;
 let audioReadyPromise = Promise.resolve();
@@ -580,9 +581,19 @@ window.addEventListener('grid:ready', () => {
         stopHexacore();
         await initializeGrid().catch(() => {});
       }
+      stopAllSounds();
       document.getElementById('splash-screen')?.classList.remove('hidden');
     });
   }
+
+  // Leaving Hexacore by ANY route (its own menu's HOME button included) must silence its music and jingles —
+  // nothing else stops them, so the funk track used to keep playing over the home screen.
+  let wasHexacore = document.body.classList.contains('hx-active');
+  new MutationObserver(() => {
+    const isHexacore = document.body.classList.contains('hx-active');
+    if (wasHexacore && !isHexacore) stopAllSounds();
+    wasHexacore = isHexacore;
+  }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   // --- Reset initial state ---
   resetRoundState();

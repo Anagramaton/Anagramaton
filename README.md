@@ -26,6 +26,7 @@ Click the **HOW TO PLAY** button on the start screen (or the 🎮 icon in the se
 | `roundOverModal.js` | End-of-round results modal (Summary, Your 10, Board Top 10, Missed) |
 | `howToModal.js` | Multi-page "How to Play" modal |
 | `modalKit.js` | Shared modal behaviour (open / close / focus trap) and the How-To carousel, used by both How-To modals and the round-over modal |
+| `audioEngine.js` | All sound, for the standard game and Hexacore: loads the effects in the background, unlocks itself on the first tap (and again after a phone interruption), and plays them through a level-balanced mix with a limiter. The sounds and their levels are listed at the top of the file; the `audio/` files are what it loads |
 | `gridLogic.js` / `gridLogicPure.js` | Board generators — the browser's fallback generator / the Node generator behind the daily and unlimited board workflows |
 | `boardGenCommon.js` | Board-generation helpers both generators share (candidate words, placement scoring, anchor paths, fill steps) |
 | `suffixHub.js` | Unlimited-mode bootstrap for the browser generator: places two unrelated suffixes off the rotation deck and lays a "hub" of long words through each one's tiles (words that end in it or just contain it). One random target score is split between the two hubs, so together they land among the board's best words without either suffix dominating them |
