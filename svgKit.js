@@ -51,7 +51,9 @@ export function buildDefs(svg, {
 }
 
 /**
- * Set base SVG attributes and provide a helper to fit the viewBox around a <g> board on small screens.
+ * Set base SVG attributes and provide a helper to fit the viewBox around a <g> board.
+ * The viewBox hugs the board on small screens, and at every size while fitAlways() is true.
+ * (fitAlways is called each time, so it can follow live state.)
  * Usage:
  *   const { updateViewForBoard } = initSvg(svg);
  *   updateViewForBoard(boardG); // call once after you append the board
@@ -63,6 +65,7 @@ export function initSvg(
     defaultViewBox      = '0 0 1000 1000',
     mobileBreakpoint    = 768,
     pad                 = 12,
+    fitAlways           = () => false,
   } = {}
 ) {
   ensureSVG(svg);
@@ -74,7 +77,7 @@ export function initSvg(
     if (!(boardG instanceof SVGGElement)) return;
 
     const isMobile = (window.innerWidth || 0) <= mobileBreakpoint;
-    if (isMobile) {
+    if (isMobile || fitAlways()) {
       const b = boardG.getBBox();
       const x = b.x - pad;
       const y = b.y - pad;

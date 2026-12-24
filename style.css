@@ -368,7 +368,24 @@ body[data-theme="dark"] #score-display {
   color: #ffffff;
 }
 
-/* Grid Container */
+/* =========================================
+   Game screen layout
+   -----------------------------------------
+   #game-container is one grid holding the whole play surface:
+   top bar → board → live readouts, all in normal flow. The board gets whatever
+   room the bar and readouts leave, so nothing can sit on top of it and the
+   screen always fits the viewport.
+   On short landscape screens the bar and readouts move to a column beside the
+   board instead (see the media query at the end of this block).
+   Hexacore keeps its own fixed HUD, so the grid only applies outside it.
+   ========================================= */
+:root {
+  --hud-top:    clamp(8px, 2.4vh, 24px);   /* above the top bar */
+  --hud-bottom: clamp(8px, 2vh, 20px);     /* below the score */
+  --hud-gap:    clamp(4px, 1vh, 10px);     /* between the top bar and the board */
+  --hud-gutter: clamp(8px, 2vw, 20px);     /* side breathing room for the bar and the word */
+}
+
 #hex-grid { touch-action: none; }
 #game-container {
   flex: 1;
@@ -377,6 +394,47 @@ body[data-theme="dark"] #score-display {
   position: relative;
   background: transparent;
   z-index: 2;
+}
+body:not(.hx-active) #game-container {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+  grid-template-areas:
+    "bar"
+    "board"
+    "preview"
+    "word"
+    "score";
+  /* No stacking context here: the top bar must stay above the panel backdrop */
+  position: static;
+  z-index: auto;
+}
+body:not(.hx-active) #hex-grid {
+  grid-area: board;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: visible;   /* the tile glow / hover scale may spill a few px past the tight viewBox */
+  position: relative;
+  z-index: 2;          /* above the watermark title */
+}
+
+/* Short landscape screens (phones on their side, short desktop windows): stacking the bar
+   and readouts above and below the board would squeeze it, so they sit in a column beside it. */
+@media (orientation: landscape) and (max-height: 640px) {
+  body:not(.hx-active) #game-container {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "board bar"
+      "board ."
+      "board preview"
+      "board word"
+      "board score"
+      "board .";
+  }
 }
 
 /* Backdrop */
@@ -905,14 +963,13 @@ details#merged-words-details > summary {
    Top Button Bar — WORD · MENU · PHRASE
    ========================================= */
 #top-btn-bar {
-  position: fixed;
-  top: clamp(14px, 3.5vh, 30px);
-  left: 50%;
-  transform: translateX(-50%);
+  grid-area: bar;
+  justify-self: center;
+  margin: var(--hud-top) var(--hud-gutter) var(--hud-gap);
   display: flex;
   align-items: stretch;
   gap: 0;
-  z-index: 1200;
+  z-index: 1200;   /* above the panel backdrop, so the buttons stay usable with a panel open */
   /* unified strip feel */
 }
 
@@ -1148,14 +1205,16 @@ body[data-theme="dark"] .tile-point {
   text-transform: uppercase;
 }
 
-/* ── Bottom zone: word score preview → word builder → score ─────── */
+/* ── Readouts: word score preview → word builder → score ─────────
+   Grid items of #game-container (see "Game screen layout"): they sit in the flow
+   below the board rather than floating over it. Each one reserves its line even
+   when empty, so the board doesn't jump as a word is built. */
 /* Word score preview — above the word builder, only shown on valid word */
 #word-score-preview {
-  position: fixed;
-  bottom: clamp(120px, 18vh, 162px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 900;
+  grid-area: preview;
+  justify-self: center;
+  min-height: 1.3em;
+  line-height: 1.3;
   pointer-events: none;
   user-select: none;
   white-space: nowrap;
@@ -1178,22 +1237,25 @@ body[data-theme="dark"] .tile-point {
   opacity: 1;
 }
 
-/* Current word display — centered bottom */
+/* Current word display — fills its column; main.js shrinks the text to fit */
 #current-word-display {
-  position: fixed;
-  bottom: clamp(68px, 11vh, 108px);
-  left: 50%;
-  transform: translateX(-50%);
-  top: auto;
-  z-index: 900;
+  /* Natural font size. The box height is based on it (not on the live font-size), so the
+     line stays put when fitCurrentWord() shrinks a long word. */
+  --word-fs: clamp(1.2rem, 2vw, 1.8rem);
+  grid-area: word;
+  width: 0;               /* adds nothing to its column's width … */
+  min-width: 100%;        /* … but fills it, which is the room the word has */
+  box-sizing: border-box;
+  height: calc(var(--word-fs) * 1.25);
+  padding: 0 var(--hud-gutter);
   display: block;
   text-align: center;
-  font-size: clamp(1.2rem, 2vw, 1.8rem);
+  font-size: var(--word-fs);
+  line-height: 1.25;
   font-family: 'Notable', sans-serif;
   font-weight: 900;
   letter-spacing: 0.25em;
   text-transform: uppercase;
-  max-width: 60vw;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1201,12 +1263,9 @@ body[data-theme="dark"] .tile-point {
 
 /* Score display — centered, below word builder */
 #score-display {
-  position: fixed;
-  bottom: clamp(20px, 3.5vh, 48px);
-  left: 50%;
-  transform: translateX(-50%);
-  right: auto;
-  z-index: 900;
+  grid-area: score;
+  justify-self: center;
+  margin-bottom: calc(var(--hud-bottom) + env(safe-area-inset-bottom, 0px));
   display: block;
   text-align: center;
   white-space: nowrap;
@@ -1238,11 +1297,8 @@ body[data-theme="dark"] .score-pts {
   color: var(--neon);
 }
 
-/* Desktop adjustments (≥901px) are handled above — no extra block needed */
+/* Desktop (≥901px): roomier bar buttons */
 @media (min-width: 901px) {
-  #top-btn-bar {
-    top: clamp(20px, 4vh, 36px);
-  }
   .side-toggle {
     padding: clamp(9px, 1.4vh, 13px) clamp(20px, 3vw, 32px);
   }
@@ -1250,23 +1306,15 @@ body[data-theme="dark"] .score-pts {
 
 /* Tablet breakpoint (641–900px) */
 @media (min-width: 641px) and (max-width: 900px) {
-  #top-btn-bar {
-    top: clamp(16px, 3.5vh, 28px);
-  }
   .side-toggle {
     padding: 8px 16px;
     font-size: 0.9rem;
   }
   #word-score-preview {
-    bottom: clamp(106px, 16vh, 142px);
     font-size: clamp(0.95rem, 1.9vw, 1.3rem);
   }
   #current-word-display {
-    bottom: clamp(60px, 10vh, 96px);
-    font-size: clamp(1.1rem, 2.2vw, 1.6rem);
-  }
-  #score-display {
-    bottom: clamp(16px, 2.8vh, 38px);
+    --word-fs: clamp(1.1rem, 2.2vw, 1.6rem);
   }
   .score-num {
     font-size: clamp(1.3rem, 2.6vw, 2.1rem);
@@ -1451,6 +1499,9 @@ body[data-theme="dark"] .score-pts {
   flex-direction: column;
   gap: 4px;
   z-index: 1500;
+  /* never taller than the room below the top bar — scrolls instead of running off screen */
+  max-height: calc(100dvh - 88px);
+  overflow-y: auto;
 }
 #settings-menu[hidden] { display: none !important; }
 #settings-menu button {
@@ -1484,6 +1535,12 @@ body[data-theme="dark"] .score-pts {
   #settings-menu button { font-size: 0.75rem; padding: 9px 12px; }
 }
 
+/* Short screens: tighter rows so all five menu items fit without scrolling */
+@media (max-height: 640px) {
+  #settings-menu { padding: 6px; gap: 2px; }
+  #settings-menu button { padding: 6px 12px; }
+}
+
 @media (max-width: 900px) {
   #settings-btn  { font-size: clamp(0.65rem, 3vw, 0.85rem); padding: 6px 10px; }
   #settings-menu {
@@ -1507,6 +1564,7 @@ body[data-theme="dark"] .score-pts {
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow-y: auto;   /* last resort if even the compact stack can't fit (e.g. zoomed in) */
   background: linear-gradient(135deg, #0a0c12 0%, #0d1428 50%, #0a0c12 100%);
   transition: opacity 0.5s ease, pointer-events 0s 0.5s;
 }
@@ -1515,17 +1573,32 @@ body[data-theme="dark"] .score-pts {
   pointer-events: none;
 }
 #splash-content {
+  /* Sized from the smaller of the screen's width and height: the title never outgrows a
+     phone, and the whole stack still fits a short window */
+  --splash-title-fs: clamp(2rem, min(12.5vw, 17vh), 8rem);
+  --splash-gap: clamp(6px, 2.2vh, 20px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
+  gap: var(--splash-gap);
   text-align: center;
-  padding: 40px 20px;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: auto;   /* centred; if it ever can't fit it starts at the top and scrolls */
+  padding: clamp(10px, 3vh, 40px) 20px;
   animation: splash-fade-in 0.8s ease both;
+}
+/* Hexacore's entry buttons share the splash — keep them on the same fluid scale */
+#splash-content #splash-hexacore-btn {
+  font-size: var(--splash-title-fs);
+  line-height: 1;
+}
+#splash-content #splash-hexacore-play-btn {
+  margin-top: var(--splash-gap);
 }
 #splash-content h1 {
   font-family: 'Bebas Neue', sans-serif;
-  font-size: clamp(4rem, 10vw, 8rem);
+  font-size: var(--splash-title-fs);
   color: transparent;
   -webkit-text-stroke: 2px #bcd2ea;
   text-shadow: none;
@@ -1593,7 +1666,8 @@ body[data-theme="dark"] .score-pts {
   text-align: center;
 }
 
-/* Settings wrap must sit below any open modal */
-body.rom-open #settings-wrap {
-  z-index: 100;
+/* The top bar must sit below any open modal (the modals are z-index 1000). It sits above the
+   panel backdrop (950) so the buttons work with a side panel open, but a modal covers the screen. */
+body.rom-open #top-btn-bar {
+  z-index: 900;
 }

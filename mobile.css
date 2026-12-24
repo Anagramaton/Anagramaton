@@ -1,7 +1,6 @@
 /* ── Mobile top-btn-bar ───────────────────────────────────────── */
 @media (max-width: 640px) {
   #top-btn-bar {
-    top: clamp(10px, 3vh, 18px);
     gap: 0;
   }
   .side-toggle {
@@ -98,60 +97,21 @@
   #left-panel .panel-content * { max-width: 100%; }
 }
 
-/* ── Score display: centered bottom zone on mobile ──────────────── */
+/* ── Readouts on mobile: smaller type ────────────────────────────
+   Their position comes from the #game-container grid (style.css). */
 @media (max-width: 640px) {
-  #score-display {
-    position: fixed;
-    bottom: clamp(14px, calc(env(safe-area-inset-bottom, 0px) + 2vh), 28px);
-    left: 50%;
-    transform: translateX(-50%);
-    right: auto;
-    z-index: 900;
-    display: block;
-    text-align: center;
-    width: max-content;
-    pointer-events: none;
-    background: none;
-    clip-path: none;
-    filter: none;
-    padding: 0;
-  }
   .score-num {
     font-size: clamp(1.2rem, 6vw, 1.8rem);
   }
   .score-pts {
     font-size: clamp(0.6rem, 2.8vw, 0.9rem);
   }
-}
-
-/* ── Current word display: centered bottom zone on mobile ───────── */
-@media (max-width: 640px) {
   #current-word-display {
-    position: fixed;
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: clamp(56px, 10vh, 82px);
-    top: auto;
-    z-index: 900;
-    display: block;
-    text-align: center;
-    font-size: clamp(0.95rem, 5vw, 1.4rem);
-    font-family: 'Notable', sans-serif;
-    font-weight: 900;
+    --word-fs: clamp(0.95rem, 5vw, 1.4rem);
     letter-spacing: 0.2em;
-    text-transform: uppercase;
-    max-width: 80vw;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
     word-break: keep-all;
   }
-}
-
-/* ── Word score preview: centered above word display on mobile ───── */
-@media (max-width: 640px) {
   #word-score-preview {
-    bottom: clamp(98px, 16vh, 130px);
     font-size: clamp(0.9rem, 4.5vw, 1.2rem);
   }
 }

@@ -54,6 +54,11 @@
   <h1 id="game-title">ANAGRAMATON</h1>
   <h1 id="game-title-mirror" aria-hidden="true">ANAGRAMATON</h1>
 
+  <!-- GAME CONTAINER — the whole play surface in one grid: top bar, board, live readouts.
+       Everything sits in normal flow (no fixed overlays), so nothing can cover the board
+       and the screen always fits the viewport. -->
+  <main id="game-container">
+
   <!-- Top button bar: WORD · MENU · PHRASE -->
   <div id="top-btn-bar">
     <button id="toggle-left" class="side-toggle left-toggle" type="button"
@@ -82,7 +87,12 @@
     </button>
   </div>
 
-  <!-- Bottom zone: word score preview, live word, total score -->
+  <!-- The board -->
+  <svg id="hex-grid" width="100%" height="100%" viewBox="0 0 1000 1000"
+    aria-label="Letter hex grid">
+  </svg>
+
+  <!-- Readouts: word score preview, live word, total score -->
   <div id="word-score-preview" aria-live="polite"></div>
 
   <div id="current-word-display">
@@ -91,11 +101,6 @@
 
   <div id="score-display"><span class="score-num">0</span><span class="score-pts"> pts</span></div>
 
-  <!-- GAME CONTAINER NOW ONLY HOLDS THE GRID -->
-  <main id="game-container">
-    <svg id="hex-grid" width="100%" height="100%" viewBox="0 0 1000 1000"
-      aria-label="Letter hex grid">
-    </svg>
   </main>
 
   <!-- Backdrop for panels -->

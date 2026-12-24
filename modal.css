@@ -59,6 +59,7 @@
   background: var(--rom-panel);
   color: var(--rom-ink);
   border-radius: 28px;
+  box-sizing: border-box;   /* so the padding + border count toward max-height — it was 30px taller than the screen allowed */
   width: min(680px, 96vw);
 
   /* Scroll lives on the dialog itself */

@@ -207,6 +207,14 @@
   .howto-controls button { font-size: 0.7rem; padding: 8px 14px; }
 }
 
+/* Phones: Back + the page dots + Next + Close need ~450px in one row, more than the dialog
+   has, so Next/Close were clipped off the edge. The dots take a row of their own above the
+   buttons instead. (Shared by the Hexacore how-to, which uses the same footer.) */
+@media (max-width: 520px) {
+  .howto-controls { flex-wrap: wrap; row-gap: 8px; }
+  .howto-controls .howto-dots { order: -1; flex: 1 1 100%; justify-content: center; }
+}
+
 /* ================================
    HEXACORE HOW TO MODAL — extra scoped rules
    (shared .rom, .howto-page, .howto-controls etc. apply to both modals)

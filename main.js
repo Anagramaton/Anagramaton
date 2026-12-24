@@ -257,41 +257,21 @@ window.addEventListener('score:delta', (e) => {
   updateScoreDisplay(baseTotal + bonusTotal);
 });
 
-// Created once, reused for all text measurements — never touches the DOM
-const _measureCanvas = document.createElement('canvas');
-const _measureCtx    = _measureCanvas.getContext('2d');
-
-function _measureTextWidth(text, fontSize) {
-  _measureCtx.font = `bold ${fontSize}px 'Segoe UI', sans-serif`;
-  return _measureCtx.measureText(text).width;
-}
-
+// Shrink the live word so it always fits its column (the bar's width on short landscape
+// screens, the full width otherwise). The box height is fixed in CSS, so this never moves the board.
 function fitCurrentWord() {
   const display = document.getElementById('current-word-display');
   const word    = document.getElementById('current-word');
   if (!display || !word) return;
 
-  const text           = word.textContent || '';
-  const containerWidth = display.offsetWidth;   // one read
-  const maxSize        = parseFloat(getComputedStyle(display).fontSize); // one read
-  const minSize        = 10;
+  display.style.fontSize = '';   // back to the natural size, then measure the real rendered text
+  const style     = getComputedStyle(display);
+  const available = display.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const needed    = word.getBoundingClientRect().width;   // letter-spacing included
+  if (available <= 0 || needed <= available) return;
 
-  if (_measureTextWidth(text, maxSize) <= containerWidth) {
-    display.style.fontSize = '';  // one write — fits at natural size
-    return;
-  }
-
-  // Binary search — zero DOM involvement inside the loop
-  let lo = minSize, hi = maxSize;
-  while (hi - lo > 0.5) {
-    const mid = (lo + hi) / 2;
-    if (_measureTextWidth(text, mid) > containerWidth) {
-      hi = mid;
-    } else {
-      lo = mid;
-    }
-  }
-  display.style.fontSize = `${lo}px`;  // one write at the end
+  // Width scales linearly with font size (letter-spacing is in em), so one proportional step fits it
+  display.style.fontSize = `${Math.max(10, parseFloat(style.fontSize) * available / needed)}px`;
 }
 
 function updateCurrentWordDisplay() {

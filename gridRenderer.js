@@ -46,6 +46,10 @@ tileElements.length = 0;
     defaultViewBox,
     mobileBreakpoint: 768,
     pad: 12,
+    // The standard game gives the board its own grid cell (see style.css), so the viewBox
+    // hugs the tiles at every size and the board fills that cell. Hexacore keeps its
+    // fixed-HUD layout, which is built around the square default viewBox on wide screens.
+    fitAlways: () => !document.body.classList.contains('hx-active'),
   });
 
   
