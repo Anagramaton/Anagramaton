@@ -517,6 +517,35 @@ body.panel-open #backdrop { opacity: 1; pointer-events: auto; }
 #left-panel.open  { transform: translateX(0); }
 #right-panel.open { transform: translateX(0); }
 
+/* The word panel opens ON the board rather than sliding in from the side. main.js copies the
+   board's on-screen box into --board-x/y/w/h whenever the panel opens (and on resize), so the
+   panel covers exactly the board while the top bar and readouts stay visible and usable.
+   Standard screen only: Hexacore keeps the side drawer above. */
+body:not(.hx-active) #left-panel {
+  left: var(--board-x, 0px);
+  top: var(--board-y, 0px);
+  width: var(--board-w, 100vw);
+  height: var(--board-h, 100dvh);
+  bottom: auto;
+  overflow: hidden;            /* .panel-content does the scrolling */
+  transform: scale(0.96);
+  opacity: 0;
+  visibility: hidden;          /* closed: not focusable, never blocks the board */
+  pointer-events: none;
+  transition: transform 0.2s ease, opacity 0.2s ease, visibility 0s linear 0.2s;
+}
+body:not(.hx-active) #left-panel.open {
+  transform: none;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 0.2s ease, opacity 0.2s ease, visibility 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  body:not(.hx-active) #left-panel,
+  body:not(.hx-active) #left-panel.open { transition: none; }
+}
+
 /* =========================================
    WORD PANEL (Left)
    ========================================= */
@@ -534,6 +563,13 @@ body.panel-open #backdrop { opacity: 1; pointer-events: auto; }
 
 #left-panel .panel-content::before {
   display: none;
+}
+
+/* On the board it is a card, not a drawer: border all round, shadow falling downward */
+body:not(.hx-active) #left-panel .panel-content {
+  box-sizing: border-box;
+  border: 4px solid #1a1a1a;
+  box-shadow: 0 10px 36px rgba(0,0,0,0.35);
 }
 
 #left-panel .panel-content h2 {

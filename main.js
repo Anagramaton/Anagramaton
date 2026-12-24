@@ -604,13 +604,29 @@ window.addEventListener('grid:ready', () => {
   const rightPanelEl = document.getElementById('right-panel');
   const backdrop     = document.getElementById('backdrop');
 
+  // The word panel opens on top of the board: hand its CSS the board's on-screen box
+  const placeWordPanel = () => {
+    const board = document.getElementById('hex-grid');
+    if (!leftPanelEl || !board) return;
+    const r = board.getBoundingClientRect();
+    leftPanelEl.style.setProperty('--board-x', `${r.left}px`);
+    leftPanelEl.style.setProperty('--board-y', `${r.top}px`);
+    leftPanelEl.style.setProperty('--board-w', `${r.width}px`);
+    leftPanelEl.style.setProperty('--board-h', `${r.height}px`);
+  };
+
   const syncOpenState = () => {
     const leftOpen  = leftPanelEl?.classList.contains('open');
     const rightOpen = rightPanelEl?.classList.contains('open');
     document.body.classList.toggle('left-open',  !!leftOpen);
     document.body.classList.toggle('right-open', !!rightOpen);
     document.body.classList.toggle('panel-open', !!(leftOpen || rightOpen));
+    if (leftOpen) placeWordPanel();
   };
+  // Resize, rotate or browser zoom while it is open: keep it on the board
+  window.addEventListener('resize', () => {
+    if (leftPanelEl?.classList.contains('open')) placeWordPanel();
+  });
 
   await initializeGrid();
 
